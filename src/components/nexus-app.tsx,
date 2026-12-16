@@ -1,0 +1,1271 @@
+"use client";
+import { useState, useEffect, useCallback } from "react";
+import { supabase } from "@/integrations/supabase/client";
+import type { Session } from "@supabase/supabase-js";
+import {
+  ArrowDown,
+  ArrowRight,
+  ArrowUpRight,
+  BarChart3,
+  BriefcaseBusiness,
+  CheckCircle2,
+  Globe,
+  LayoutDashboard,
+  LayoutGrid,
+  MessageCircle,
+  PanelLeft,
+  Plus,
+  Sparkles,
+  Trash2,
+  Users,
+  X,
+} from "lucide-react";
+import "./nexus.css";
+import "./login.css";
+
+const ADMIN_EMAIL = "diamanteandres2021@gmail.com";
+const brand =
+  "https://cdn.enter.pro/visual_resources/100839181/3c78c0721f69409a923b31f71408c3ee/16fb9a6b.png";
+
+const fallbackCases = [
+  {
+    id: "demo-1",
+    name: "Casa Marea",
+    category: "Sitios Web",
+    result: "+120% en visitas",
+    image_url:
+      "https://images.unsplash.com/photo-1600210492486-724fe5c67fb0?auto=format&fit=crop&w=900&q=80",
+    quote:
+      "NEXUS entendió nuestra esencia y la convirtió en una experiencia digital increíble.",
+    website_url: "https://example.com",
+    fanpage_url: "https://example.com",
+    published: true,
+  },
+  {
+    id: "demo-2",
+    name: "Verde Vivo",
+    category: "Redes",
+    result: "+85% de interacción",
+    image_url:
+      "https://images.unsplash.com/photo-1416879595882-3373a0480b5b?auto=format&fit=crop&w=900&q=80",
+    quote: "Ahora nuestra marca conecta de verdad con las personas correctas.",
+    website_url: "https://example.com",
+    fanpage_url: "https://example.com",
+    published: true,
+  },
+  {
+    id: "demo-3",
+    name: "Studio Norte",
+    category: "Fanpages",
+    result: "+64% en alcance",
+    image_url:
+      "https://images.unsplash.com/photo-1497366811353-6870744d04b2?auto=format&fit=crop&w=900&q=80",
+    quote: "Un equipo cercano, creativo y siempre enfocado en resultados.",
+    website_url: "https://example.com",
+    fanpage_url: "https://example.com",
+    published: true,
+  },
+];
+
+const stages = [
+  "1. Brief y Estrategia",
+  "2. Diseño y Producción",
+  "3. Revisión y Ajustes",
+  "4. Lanzamiento y Entrega",
+];
+
+const nav = [
+  { name: "Inicio", icon: LayoutDashboard },
+  { name: "Portafolio", icon: BriefcaseBusiness },
+  { name: "Mis publicaciones", icon: LayoutGrid },
+  { name: "Mis proyectos", icon: PanelLeft },
+  { name: "Mis resultados", icon: BarChart3 },
+  { name: "Pedir nuevo trabajo", icon: Plus },
+];
+
+type PortfolioCase = {
+  id: string;
+  name: string;
+  category: string;
+  result: string | null;
+  image_url: string | null;
+  quote: string | null;
+  website_url: string | null;
+  fanpage_url: string | null;
+  published: boolean;
+};
+
+type CompanyItem = { id: string; name: string };
+type ProjectItem = {
+  id: string;
+  company_id: string;
+  title: string;
+  description: string | null;
+  due_date: string | null;
+  stage: number;
+};
+type PublicationItem = {
+  id: string;
+  company_id: string;
+  title: string;
+  media_url: string | null;
+  social_network: string | null;
+  publish_date: string | null;
+  copy: string | null;
+  status: string;
+  feedback: string | null;
+};
+type AppointmentItem = {
+  id: string;
+  name: string;
+  phone: string;
+  scheduled_at: string;
+};
+
+function isNexusAdmin(email?: string | null) {
+  return (email ?? "").trim().toLowerCase() === ADMIN_EMAIL;
+}
+
+export default function NexusApp() {
+  const [role, setRole] = useState<"Vista Pública" | "Vista Cliente" | "Vista Agencia">("Vista Pública");
+  const [companyId, setCompanyId] = useState<string | null>(null);
+  const [page, setPage] = useState("Inicio");
+  const [filter, setFilter] = useState("Todos");
+  const [chat, setChat] = useState(false);
+  const [chatTab, setChatTab] = useState<"menu" | "quote" | "book">("menu");
+  const [statusMsg, setStatusMsg] = useState("");
+
+  // Auth
+  const [session, setSession] = useState<Session | null>(null);
+  const [login, setLogin] = useState(false);
+  const [authMode, setAuthMode] = useState<"login" | "register">("login");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [authError, setAuthError] = useState("");
+  const [authNotice, setAuthNotice] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+
+  // Data
+  const [cases, setCases] = useState<PortfolioCase[]>(fallbackCases);
+  const [companies, setCompanies] = useState<CompanyItem[]>([]);
+  const [projects, setProjects] = useState<ProjectItem[]>([]);
+  const [publications, setPublications] = useState<PublicationItem[]>([]);
+  const [appointments, setAppointments] = useState<AppointmentItem[]>([]);
+
+  // Client & Admin forms
+  const [feedbackDrafts, setFeedbackDrafts] = useState<Record<string, string>>({});
+  const [reqTitle, setReqTitle] = useState("");
+  const [reqDesc, setReqDesc] = useState("");
+  const [reqDate, setReqDate] = useState("");
+
+  const [newCompanyName, setNewCompanyName] = useState("");
+  const [newCase, setNewCase] = useState({
+    name: "",
+    category: "Sitios Web",
+    result: "",
+    image_url: "",
+    quote: "",
+    website_url: "",
+    fanpage_url: "",
+  });
+  const [newProject, setNewProject] = useState({
+    company_id: "",
+    title: "",
+    description: "",
+    due_date: "",
+    stage: 1,
+  });
+  const [newPub, setNewPub] = useState({
+    company_id: "",
+    title: "",
+    social_network: "Instagram",
+    publish_date: "",
+    copy: "",
+    media_url: "",
+  });
+
+  // Chat quote & booking
+  const [quoteService, setQuoteService] = useState("Sitio Web Corporativo");
+  const [quoteTier, setQuoteTier] = useState("Crecimiento");
+  const [apptName, setApptName] = useState("");
+  const [apptPhone, setApptPhone] = useState("");
+  const [apptDate, setApptDate] = useState("");
+
+  const loadPortfolio = useCallback(async () => {
+    const { data, error } = await supabase
+      .from("portfolio_cases")
+      .select("*")
+      .order("created_at", { ascending: false });
+    if (!error && data && data.length > 0) {
+      setCases(data);
+    }
+  }, []);
+
+  const loadWorkspaceData = useCallback(async (activeRole: string, activeCompanyId: string | null) => {
+    if (activeRole === "Vista Agencia") {
+      const [coRes, prRes, puRes, apRes] = await Promise.all([
+        supabase.from("companies").select("id, name").order("created_at", { ascending: true }),
+        supabase.from("projects").select("*").order("created_at", { ascending: false }),
+        supabase.from("publications").select("*").order("created_at", { ascending: false }),
+        supabase.from("appointments").select("*").order("scheduled_at", { ascending: true }),
+      ]);
+      if (coRes.data) {
+        setCompanies(coRes.data);
+        if (coRes.data[0]) {
+          setNewProject((prev) => ({ ...prev, company_id: prev.company_id || coRes.data[0].id }));
+          setNewPub((prev) => ({ ...prev, company_id: prev.company_id || coRes.data[0].id }));
+        }
+      }
+      if (prRes.data) setProjects(prRes.data);
+      if (puRes.data) setPublications(puRes.data);
+      if (apRes.data) setAppointments(apRes.data);
+    } else if (activeRole === "Vista Cliente" && activeCompanyId) {
+      const [coRes, prRes, puRes] = await Promise.all([
+        supabase.from("companies").select("id, name").eq("id", activeCompanyId),
+        supabase.from("projects").select("*").eq("company_id", activeCompanyId).order("created_at", { ascending: false }),
+        supabase.from("publications").select("*").eq("company_id", activeCompanyId).order("created_at", { ascending: false }),
+      ]);
+      if (coRes.data) setCompanies(coRes.data);
+      if (prRes.data) setProjects(prRes.data);
+      if (puRes.data) setPublications(puRes.data);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadPortfolio();
+  }, [loadPortfolio]);
+
+  useEffect(() => {
+    let active = true;
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange((_event, next) => {
+      if (!active) return;
+      setSession(next);
+      if (!next) {
+        setRole("Vista Pública");
+        setCompanyId(null);
+        setAuthError("");
+      }
+    });
+    supabase.auth.getSession().then(({ data }) => {
+      if (active) setSession(data.session);
+    });
+    return () => {
+      active = false;
+      subscription.unsubscribe();
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!session) return;
+    let active = true;
+
+    async function syncMembership() {
+      const currentUser = session!.user;
+      const { data, error } = await supabase
+        .from("memberships")
+        .select("role, company_id")
+        .eq("user_id", currentUser.id);
+
+      if (!active) return;
+
+      if (isNexusAdmin(currentUser.email)) {
+        setAuthError("");
+        setRole("Vista Agencia");
+        setCompanyId(null);
+        await loadWorkspaceData("Vista Agencia", null);
+        return;
+      }
+
+      if (error || !data?.length) {
+        setAuthError("Tu cuenta aún no tiene empresa o rol asignado en NEXUS.");
+        setRole("Vista Pública");
+        setCompanyId(null);
+        return;
+      }
+
+      const adminRow = data.find((m) => m.role === "admin");
+      if (adminRow) {
+        setAuthError("");
+        setRole("Vista Agencia");
+        setCompanyId(null);
+        await loadWorkspaceData("Vista Agencia", null);
+      } else {
+        const clientCompany = data[0].company_id;
+        setAuthError("");
+        setRole("Vista Cliente");
+        setCompanyId(clientCompany);
+        await loadWorkspaceData("Vista Cliente", clientCompany);
+      }
+    }
+
+    syncMembership();
+    return () => {
+      active = false;
+    };
+  }, [session, loadWorkspaceData]);
+
+  async function handleAuthSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    setAuthError("");
+    setAuthNotice("");
+    setSubmitting(true);
+    const cleanEmail = email.trim().toLowerCase();
+
+    try {
+      if (authMode === "login") {
+        const { error } = await supabase.auth.signInWithPassword({
+          email: cleanEmail,
+          password,
+        });
+        if (error) {
+          setAuthError("No se pudo iniciar sesión. Verifica tu correo y contraseña.");
+          return;
+        }
+        setPassword("");
+        setLogin(false);
+      } else {
+        const { data, error } = await supabase.auth.signUp({
+          email: cleanEmail,
+          password,
+        });
+        if (error) {
+          setAuthError(error.message || "No se pudo crear la cuenta.");
+          return;
+        }
+        setPassword("");
+        if (data.session) {
+          setLogin(false);
+        } else {
+          setAuthNotice("Cuenta creada. Confirma tu correo si aplica y luego inicia sesión.");
+          setAuthMode("login");
+        }
+      }
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  async function handlePublicationDecision(pubId: string, decision: "Aprobado" | "Cambios solicitados") {
+    const comment = (feedbackDrafts[pubId] ?? "").trim();
+    const { error } = await supabase
+      .from("publications")
+      .update({
+        status: decision,
+        feedback: comment || (decision === "Aprobado" ? "Aprobado por el cliente." : "Solicito ajustes."),
+      })
+      .eq("id", pubId);
+
+    if (error) {
+      setStatusMsg("Error Supabase: " + error.message);
+      return;
+    }
+    setStatusMsg(`Publicación marcada como "${decision}".`);
+    await loadWorkspaceData(role, companyId);
+  }
+
+  async function handleClientRequest(e: React.FormEvent) {
+    e.preventDefault();
+    if (!companyId || !reqTitle.trim()) return;
+    const { error } = await supabase.from("projects").insert({
+      company_id: companyId,
+      title: reqTitle.trim(),
+      description: reqDesc.trim() || null,
+      due_date: reqDate || null,
+      stage: 1,
+    });
+    if (error) {
+      setStatusMsg("Error Supabase: " + error.message);
+      return;
+    }
+    setReqTitle("");
+    setReqDesc("");
+    setReqDate("");
+    setStatusMsg("Solicitud enviada. Quedó registrada en Etapa 1.");
+    setPage("Mis proyectos");
+    await loadWorkspaceData(role, companyId);
+  }
+
+  async function handleCreateCompany(e: React.FormEvent) {
+    e.preventDefault();
+    if (!newCompanyName.trim()) return;
+    const { error } = await supabase.from("companies").insert({ name: newCompanyName.trim() });
+    if (error) {
+      setStatusMsg("Error Supabase: " + error.message);
+      return;
+    }
+    setNewCompanyName("");
+    setStatusMsg("Empresa cliente creada.");
+    await loadWorkspaceData(role, companyId);
+  }
+
+  async function handleCreateCase(e: React.FormEvent) {
+    e.preventDefault();
+    if (!newCase.name.trim()) return;
+    const { error } = await supabase.from("portfolio_cases").insert({
+      name: newCase.name.trim(),
+      category: newCase.category,
+      result: newCase.result.trim() || null,
+      image_url:
+        newCase.image_url.trim() ||
+        "https://images.unsplash.com/photo-1460925895917-afdab827c52f?auto=format&fit=crop&w=900&q=80",
+      quote: newCase.quote.trim() || null,
+      website_url: newCase.website_url.trim() || null,
+      fanpage_url: newCase.fanpage_url.trim() || null,
+      published: true,
+    });
+    if (error) {
+      setStatusMsg("Error Supabase: " + error.message);
+      return;
+    }
+    setNewCase({
+      name: "",
+      category: "Sitios Web",
+      result: "",
+      image_url: "",
+      quote: "",
+      website_url: "",
+      fanpage_url: "",
+    });
+    setStatusMsg("Caso agregado al portafolio público.");
+    await loadPortfolio();
+  }
+
+  async function handleDeleteCase(id: string) {
+    if (id.startsWith("demo-")) return;
+    const { error } = await supabase.from("portfolio_cases").delete().eq("id", id);
+    if (error) {
+      setStatusMsg("Error Supabase: " + error.message);
+      return;
+    }
+    setStatusMsg("Caso eliminado del portafolio.");
+    await loadPortfolio();
+  }
+
+  async function handleCreateProject(e: React.FormEvent) {
+    e.preventDefault();
+    if (!newProject.company_id || !newProject.title.trim()) return;
+    const { error } = await supabase.from("projects").insert({
+      company_id: newProject.company_id,
+      title: newProject.title.trim(),
+      description: newProject.description.trim() || null,
+      due_date: newProject.due_date || null,
+      stage: Number(newProject.stage) || 1,
+    });
+    if (error) {
+      setStatusMsg("Error Supabase: " + error.message);
+      return;
+    }
+    setNewProject((prev) => ({ ...prev, title: "", description: "", due_date: "", stage: 1 }));
+    setStatusMsg("Proyecto creado.");
+    await loadWorkspaceData(role, companyId);
+  }
+
+  async function handleAdvanceStage(proj: ProjectItem) {
+    const nextStage = proj.stage < 4 ? proj.stage + 1 : 4;
+    const { error } = await supabase.from("projects").update({ stage: nextStage }).eq("id", proj.id);
+    if (error) {
+      setStatusMsg("Error Supabase: " + error.message);
+      return;
+    }
+    setStatusMsg(`Proyecto "${proj.title}" actualizado a etapa ${nextStage}.`);
+    await loadWorkspaceData(role, companyId);
+  }
+
+  async function handleCreatePub(e: React.FormEvent) {
+    e.preventDefault();
+    if (!newPub.company_id || !newPub.title.trim()) return;
+    const { error } = await supabase.from("publications").insert({
+      company_id: newPub.company_id,
+      title: newPub.title.trim(),
+      social_network: newPub.social_network,
+      publish_date: newPub.publish_date || null,
+      copy: newPub.copy.trim() || null,
+      media_url: newPub.media_url.trim() || null,
+      status: "Pendiente",
+    });
+    if (error) {
+      setStatusMsg("Error Supabase: " + error.message);
+      return;
+    }
+    setNewPub((prev) => ({ ...prev, title: "", publish_date: "", copy: "", media_url: "" }));
+    setStatusMsg("Publicación enviada a aprobación del cliente.");
+    await loadWorkspaceData(role, companyId);
+  }
+
+  async function handleBookAppointment(e: React.FormEvent) {
+    e.preventDefault();
+    if (!apptName.trim() || !apptPhone.trim() || !apptDate) return;
+    const { error } = await supabase.from("appointments").insert({
+      name: apptName.trim(),
+      phone: apptPhone.trim(),
+      scheduled_at: new Date(apptDate).toISOString(),
+    });
+    if (error) {
+      setStatusMsg("Error Supabase: " + error.message);
+      return;
+    }
+    setApptName("");
+    setApptPhone("");
+    setApptDate("");
+    setStatusMsg("Asesoría agendada con NEXUS.");
+    setChatTab("menu");
+    if (role === "Vista Agencia") {
+      await loadWorkspaceData(role, companyId);
+    }
+  }
+
+  const estimatePrice = () => {
+    const base =
+      quoteService === "Sitio Web Corporativo"
+        ? 950
+        : quoteService === "Gestión Mensual de Redes + Fanpages"
+        ? 650
+        : 1400;
+    const mult = quoteTier === "Esencial" ? 1 : quoteTier === "Crecimiento" ? 1.35 : 1.8;
+    return Math.round(base * mult);
+  };
+
+  return (
+    <div className="app">
+      <aside className="sidebar">
+        <div className="brand">
+          <img src={brand} alt="NEXUS: Impulsamos ideas, conectamos el éxito" crossOrigin="anonymous" />
+        </div>
+        <div className="side-label">ESPACIO NEXUS</div>
+        <nav>
+          {nav.map(({ name, icon: Icon }) => (
+            <button
+              key={name}
+              className={page === name ? "side-link active" : "side-link"}
+              onClick={() => setPage(name)}
+            >
+              <Icon size={18} />
+              {name}
+            </button>
+          ))}
+        </nav>
+        <div className="side-bottom">
+          <div className="side-help">
+            <Sparkles size={20} />
+            <strong>
+              Grandes ideas,
+              <br />
+              mejores resultados.
+            </strong>
+            <span>Hagamos crecer tu marca juntos.</span>
+          </div>
+          <p>© 2026 NEXUS Agency</p>
+        </div>
+      </aside>
+
+      <div className="shell">
+        <header className="topbar">
+          <div className="crumb">
+            <span>Tu espacio digital</span>
+            <span>/</span>
+            <strong>{page}</strong>
+          </div>
+          <div className="top-actions">
+            {session ? (
+              <button
+                className="role-select"
+                onClick={async () => {
+                  await supabase.auth.signOut();
+                  setPage("Inicio");
+                }}
+              >
+                Cerrar sesión ({role === "Vista Agencia" ? "Admin NEXUS" : "Cliente"})
+              </button>
+            ) : (
+              <button
+                className="role-select"
+                onClick={() => {
+                  setAuthError("");
+                  setAuthNotice("");
+                  setLogin(true);
+                }}
+              >
+                <Users size={16} /> Acceso Clientes / Agencia
+              </button>
+            )}
+            <span className="avatar">N</span>
+          </div>
+        </header>
+
+        <div className="notice">
+          {statusMsg ? (
+            <strong>{statusMsg}</strong>
+          ) : session && authError ? (
+            authError
+          ) : session && role === "Vista Agencia" ? (
+            <>
+              Modo Producción · Administrador activo: <strong>{session.user.email}</strong>
+            </>
+          ) : session && role === "Vista Cliente" ? (
+            <>
+              Portal de Cliente activo · <strong>{session.user.email}</strong>
+            </>
+          ) : (
+            <>
+              NEXUS Agency · Haz clic en <strong>Acceso Clientes / Agencia</strong> para iniciar sesión o crear cuenta.
+            </>
+          )}
+        </div>
+
+        <main className="content">
+          {role === "Vista Pública" && (page === "Inicio" || page === "Portafolio") ? (
+            <>
+              <div className="eyebrow">
+                <span></span> AGENCIA CREATIVA DIGITAL
+              </div>
+              <section className="hero">
+                <div className="hero-copy">
+                  <div className="hero-kicker">ESTRATEGIA + CREATIVIDAD + RESULTADOS</div>
+                  <h1>
+                    Impulsamos ideas,
+                    <br />
+                    <em>conectamos</em> el éxito<span>.</span>
+                  </h1>
+                  <p>
+                    Tu visión merece llegar más lejos. Creamos experiencias digitales que conectan marcas con personas y
+                    convierten ideas en resultados.
+                  </p>
+                  <div className="hero-actions">
+                    <button
+                      className="primary"
+                      onClick={() => {
+                        setChat(true);
+                        setChatTab("book");
+                      }}
+                    >
+                      Reservar una asesoría gratis <ArrowUpRight size={17} />
+                    </button>
+                    <button
+                      className="text-button"
+                      onClick={() => document.getElementById("portafolio")?.scrollIntoView({ behavior: "smooth" })}
+                    >
+                      Explorar proyectos <ArrowDown size={16} />
+                    </button>
+                  </div>
+                  <div className="hero-trust">
+                    <div className="trust-icons">
+                      <span>N</span>
+                      <span>✳</span>
+                      <span>↗</span>
+                    </div>
+                    <div>
+                      <b>Ideas que se convierten en impacto.</b>
+                      <small>Estrategia hecha para tu marca.</small>
+                    </div>
+                  </div>
+                </div>
+                <div className="hero-visual">
+                  <div className="orbit orbit-one"></div>
+                  <div className="orbit orbit-two"></div>
+                  <div className="shape shape-a"></div>
+                  <div className="shape shape-b"></div>
+                  <div className="shape shape-c"></div>
+                  <div className="visual-caption">
+                    <Sparkles size={16} /> CREATIVIDAD QUE CONECTA
+                  </div>
+                  <div className="visual-card">
+                    <span>ESTRATEGIA DIGITAL</span>
+                    <strong>
+                      El siguiente
+                      <br />
+                      nivel empieza
+                      <br />
+                      <i>aquí.</i>
+                    </strong>
+                    <ArrowUpRight size={25} />
+                  </div>
+                  <span className="visual-index">01 / 03</span>
+                </div>
+              </section>
+
+              <div className="proof">
+                <div>
+                  <span>01 / ESTRATEGIA</span>
+                  <b>Ideas con propósito</b>
+                </div>
+                <div>
+                  <span>02 / CREATIVIDAD</span>
+                  <b>Diseño que conecta</b>
+                </div>
+                <div>
+                  <span>03 / CRECIMIENTO</span>
+                  <b>Resultados que importan</b>
+                </div>
+                <div className="proof-arrow">
+                  <ArrowUpRight />
+                </div>
+              </div>
+
+              <section id="portafolio" className="portfolio">
+                <div className="section-top">
+                  <div>
+                    <div className="eyebrow">
+                      <span></span> NUESTRO TRABAJO
+                    </div>
+                    <h2>
+                      Ideas reales. <em>Impacto real.</em>
+                    </h2>
+                    <p>Un vistazo a lo que podemos crear juntos.</p>
+                  </div>
+                  <span className="section-number">01 — PORTAFOLIO</span>
+                </div>
+
+                <div className="filters">
+                  {["Todos", "Sitios Web", "Fanpages", "Redes"].map((f) => (
+                    <button onClick={() => setFilter(f)} className={filter === f ? "selected" : ""} key={f}>
+                      {f}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="case-grid">
+                  {cases
+                    .filter((c) => filter === "Todos" || c.category === filter)
+                    .map((c) => (
+                      <article className="case-card" key={c.id}>
+                        <div className="case-image">
+                          <img
+                            src={c.image_url || fallbackCases[0].image_url!}
+                            alt={`Proyecto ${c.name}`}
+                            crossOrigin="anonymous"
+                          />
+                          <span>{c.category}</span>
+                          <button aria-label={`Ver ${c.name}`}>
+                            <ArrowUpRight size={18} />
+                          </button>
+                        </div>
+                        <div className="case-body">
+                          <div className="case-heading">
+                            <h3>{c.name}</h3>
+                            {c.result && <span>{c.result}</span>}
+                          </div>
+                          <div className="stars">★★★★★</div>
+                          <p>{c.quote ? `“${c.quote}”` : ""}</p>
+                          <div className="case-links">
+                            {c.website_url && (
+                              <a href={c.website_url} target="_blank" rel="noreferrer">
+                                <Globe size={15} /> Ver sitio web <ArrowUpRight size={14} />
+                              </a>
+                            )}
+                            {c.fanpage_url && (
+                              <a href={c.fanpage_url} target="_blank" rel="noreferrer">
+                                <MessageCircle size={15} /> Ver fanpage <ArrowUpRight size={14} />
+                              </a>
+                            )}
+                          </div>
+                        </div>
+                      </article>
+                    ))}
+                </div>
+              </section>
+            </>
+          ) : role === "Vista Agencia" ? (
+            <section className="placeholder">
+              <div className="eyebrow">
+                <span></span> PANEL ADMINISTRADOR NEXUS
+              </div>
+              <h1>Gestión NEXUS — {page}</h1>
+              <p>Administra clientes, portafolio, proyectos, publicaciones de aprobación y citas.</p>
+
+              <div className="case-grid" style={{ marginBottom: 28 }}>
+                <div className="case-card" style={{ padding: 18 }}>
+                  <strong>Empresas / Clientes</strong>
+                  <div style={{ fontSize: 28, fontWeight: 800, marginTop: 6 }}>{companies.length}</div>
+                </div>
+                <div className="case-card" style={{ padding: 18 }}>
+                  <strong>Proyectos Activos</strong>
+                  <div style={{ fontSize: 28, fontWeight: 800, marginTop: 6 }}>{projects.length}</div>
+                </div>
+                <div className="case-card" style={{ padding: 18 }}>
+                  <strong>Citas Agendadas</strong>
+                  <div style={{ fontSize: 28, fontWeight: 800, marginTop: 6 }}>{appointments.length}</div>
+                </div>
+              </div>
+
+              <div className="case-grid">
+                <form className="case-card" style={{ padding: 18 }} onSubmit={handleCreateCompany}>
+                  <h3>Nueva empresa cliente</h3>
+                  <input
+                    placeholder="Nombre de la marca o empresa"
+                    value={newCompanyName}
+                    onChange={(e) => setNewCompanyName(e.target.value)}
+                    style={{ width: "100%", padding: 10, margin: "10px 0", borderRadius: 6, border: "1px solid #ddd" }}
+                  />
+                  <button className="primary" type="submit">
+                    Crear empresa <Plus size={16} />
+                  </button>
+                </form>
+
+                <form className="case-card" style={{ padding: 18 }} onSubmit={handleCreateProject}>
+                  <h3>Nuevo proyecto (4 etapas)</h3>
+                  <select
+                    value={newProject.company_id}
+                    onChange={(e) => setNewProject({ ...newProject, company_id: e.target.value })}
+                    style={{ width: "100%", padding: 10, margin: "8px 0", borderRadius: 6, border: "1px solid #ddd" }}
+                  >
+                    {companies.map((co) => (
+                      <option key={co.id} value={co.id}>
+                        {co.name}
+                      </option>
+                    ))}
+                  </select>
+                  <input
+                    placeholder="Título del proyecto"
+                    value={newProject.title}
+                    onChange={(e) => setNewProject({ ...newProject, title: e.target.value })}
+                    style={{ width: "100%", padding: 10, margin: "6px 0", borderRadius: 6, border: "1px solid #ddd" }}
+                  />
+                  <input
+                    type="date"
+                    value={newProject.due_date}
+                    onChange={(e) => setNewProject({ ...newProject, due_date: e.target.value })}
+                    style={{ width: "100%", padding: 10, margin: "6px 0", borderRadius: 6, border: "1px solid #ddd" }}
+                  />
+                  <button className="primary" type="submit" style={{ marginTop: 8 }}>
+                    Guardar proyecto <Plus size={16} />
+                  </button>
+                </form>
+
+                <form className="case-card" style={{ padding: 18 }} onSubmit={handleCreatePub}>
+                  <h3>Publicación para aprobar</h3>
+                  <select
+                    value={newPub.company_id}
+                    onChange={(e) => setNewPub({ ...newPub, company_id: e.target.value })}
+                    style={{ width: "100%", padding: 10, margin: "8px 0", borderRadius: 6, border: "1px solid #ddd" }}
+                  >
+                    {companies.map((co) => (
+                      <option key={co.id} value={co.id}>
+                        {co.name}
+                      </option>
+                    ))}
+                  </select>
+                  <input
+                    placeholder="Título de la pieza"
+                    value={newPub.title}
+                    onChange={(e) => setNewPub({ ...newPub, title: e.target.value })}
+                    style={{ width: "100%", padding: 10, margin: "6px 0", borderRadius: 6, border: "1px solid #ddd" }}
+                  />
+                  <textarea
+                    placeholder="Copy o descripción"
+                    value={newPub.copy}
+                    onChange={(e) => setNewPub({ ...newPub, copy: e.target.value })}
+                    style={{ width: "100%", padding: 10, margin: "6px 0", borderRadius: 6, border: "1px solid #ddd" }}
+                  />
+                  <button className="primary" type="submit" style={{ marginTop: 8 }}>
+                    Publicar en parrilla <Plus size={16} />
+                  </button>
+                </form>
+              </div>
+
+              <div className="case-grid" style={{ marginTop: 24 }}>
+                <form className="case-card" style={{ padding: 18 }} onSubmit={handleCreateCase}>
+                  <h3>Agregar caso al portafolio</h3>
+                  <input
+                    placeholder="Nombre del cliente/caso"
+                    value={newCase.name}
+                    onChange={(e) => setNewCase({ ...newCase, name: e.target.value })}
+                    style={{ width: "100%", padding: 10, margin: "6px 0", borderRadius: 6, border: "1px solid #ddd" }}
+                  />
+                  <select
+                    value={newCase.category}
+                    onChange={(e) => setNewCase({ ...newCase, category: e.target.value })}
+                    style={{ width: "100%", padding: 10, margin: "6px 0", borderRadius: 6, border: "1px solid #ddd" }}
+                  >
+                    <option value="Sitios Web">Sitios Web</option>
+                    <option value="Fanpages">Fanpages</option>
+                    <option value="Redes">Redes</option>
+                  </select>
+                  <input
+                    placeholder="Resultado (ej. +140% ventas)"
+                    value={newCase.result}
+                    onChange={(e) => setNewCase({ ...newCase, result: e.target.value })}
+                    style={{ width: "100%", padding: 10, margin: "6px 0", borderRadius: 6, border: "1px solid #ddd" }}
+                  />
+                  <input
+                    placeholder="Testimonio"
+                    value={newCase.quote}
+                    onChange={(e) => setNewCase({ ...newCase, quote: e.target.value })}
+                    style={{ width: "100%", padding: 10, margin: "6px 0", borderRadius: 6, border: "1px solid #ddd" }}
+                  />
+                  <button className="primary" type="submit" style={{ marginTop: 8 }}>
+                    Agregar al portafolio <Plus size={16} />
+                  </button>
+                </form>
+
+                <div className="case-card" style={{ padding: 18 }}>
+                  <h3>Proyectos y etapas</h3>
+                  {projects.map((pr) => (
+                    <div key={pr.id} style={{ padding: "10px 0", borderBottom: "1px solid #eee" }}>
+                      <strong>{pr.title}</strong>
+                      <div style={{ fontSize: 12, color: "#666" }}>{stages[(pr.stage || 1) - 1]}</div>
+                      {pr.stage < 4 && (
+                        <button
+                          type="button"
+                          className="text-button"
+                          style={{ marginTop: 6 }}
+                          onClick={() => handleAdvanceStage(pr)}
+                        >
+                          Avanzar etapa <ArrowRight size={14} />
+                        </button>
+                      )}
+                    </div>
+                  ))}
+                </div>
+
+                <div className="case-card" style={{ padding: 18 }}>
+                  <h3>Citas agendadas</h3>
+                  {appointments.length === 0 ? (
+                    <p style={{ fontSize: 12 }}>Aún no hay citas agendadas.</p>
+                  ) : (
+                    appointments.map((ap) => (
+                      <div key={ap.id} style={{ padding: "10px 0", borderBottom: "1px solid #eee", fontSize: 12 }}>
+                        <strong>{ap.name}</strong> · {ap.phone}
+                        <div>{new Date(ap.scheduled_at).toLocaleString()}</div>
+                      </div>
+                    ))
+                  )}
+                </div>
+              </div>
+
+              <div className="case-card" style={{ padding: 18, marginTop: 24 }}>
+                <h3>Portafolio actual</h3>
+                {cases.map((c) => (
+                  <div
+                    key={c.id}
+                    style={{
+                      display: "flex",
+                      justifyContent: "space-between",
+                      alignItems: "center",
+                      padding: "8px 0",
+                      borderBottom: "1px solid #eee",
+                    }}
+                  >
+                    <span>
+                      <strong>{c.name}</strong> ({c.category}) {c.result ? `· ${c.result}` : ""}
+                    </span>
+                    {!c.id.startsWith("demo-") && (
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteCase(c.id)}
+                        aria-label={`Eliminar ${c.name}`}
+                        style={{ background: "none", border: "0", color: "#d95114" }}
+                      >
+                        <Trash2 size={16} />
+                      </button>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </section>
+          ) : role === "Vista Cliente" ? (
+            <section className="placeholder">
+              <div className="eyebrow">
+                <span></span> PORTAL DE CLIENTE NEXUS
+              </div>
+              <h1>{page === "Inicio" ? "Hola, bienvenido a tu espacio." : page}</h1>
+              <p>Revisa tus publicaciones, el avance de tus proyectos o solicita un nuevo trabajo.</p>
+
+              {page === "Pedir nuevo trabajo" ? (
+                <form className="case-card" style={{ padding: 20, maxWidth: 540 }} onSubmit={handleClientRequest}>
+                  <h3>Solicitar nuevo trabajo</h3>
+                  <input
+                    required
+                    placeholder="Ej. Landing page de campaña"
+                    value={reqTitle}
+                    onChange={(e) => setReqTitle(e.target.value)}
+                    style={{ width: "100%", padding: 10, margin: "8px 0", borderRadius: 6, border: "1px solid #ddd" }}
+                  />
+                  <textarea
+                    placeholder="Objetivos, referencias o detalles"
+                    value={reqDesc}
+                    onChange={(e) => setReqDesc(e.target.value)}
+                    style={{ width: "100%", padding: 10, margin: "8px 0", borderRadius: 6, border: "1px solid #ddd" }}
+                  />
+                  <input
+                    type="date"
+                    value={reqDate}
+                    onChange={(e) => setReqDate(e.target.value)}
+                    style={{ width: "100%", padding: 10, margin: "8px 0", borderRadius: 6, border: "1px solid #ddd" }}
+                  />
+                  <button className="primary" type="submit" style={{ marginTop: 10 }}>
+                    Enviar solicitud <ArrowRight size={16} />
+                  </button>
+                </form>
+              ) : (
+                <div className="case-grid">
+                  <div className="case-card" style={{ padding: 18 }}>
+                    <h3>Mis proyectos</h3>
+                    {projects.length === 0 ? (
+                      <p>No tienes proyectos registrados aún.</p>
+                    ) : (
+                      projects.map((pr) => (
+                        <div key={pr.id} style={{ padding: "10px 0", borderBottom: "1px solid #eee" }}>
+                          <strong>{pr.title}</strong>
+                          <div style={{ fontSize: 12, color: "#f26522", fontWeight: 700 }}>
+                            {stages[(pr.stage || 1) - 1]}
+                          </div>
+                        </div>
+                      ))
+                    )}
+                  </div>
+
+                  <div className="case-card" style={{ padding: 18, gridColumn: "span 2" }}>
+                    <h3>Aprobación de publicaciones</h3>
+                    {publications.length === 0 ? (
+                      <p>No hay publicaciones pendientes por revisar.</p>
+                    ) : (
+                      publications.map((pub) => (
+                        <div key={pub.id} style={{ padding: "12px 0", borderBottom: "1px solid #eee" }}>
+                          <div style={{ display: "flex", justifyContent: "space-between", gap: 10 }}>
+                            <strong>{pub.title}</strong>
+                            <span style={{ fontSize: 12, fontWeight: 700 }}>{pub.status}</span>
+                          </div>
+                          {pub.copy && <p style={{ fontSize: 13 }}>{pub.copy}</p>}
+                          <input
+                            placeholder="Comentario o ajuste (opcional)"
+                            value={feedbackDrafts[pub.id] ?? pub.feedback ?? ""}
+                            onChange={(e) => setFeedbackDrafts({ ...feedbackDrafts, [pub.id]: e.target.value })}
+                            style={{ width: "100%", padding: 8, margin: "8px 0", borderRadius: 6, border: "1px solid #ddd" }}
+                          />
+                          <div style={{ display: "flex", gap: 10 }}>
+                            <button
+                              type="button"
+                              className="primary"
+                              onClick={() => handlePublicationDecision(pub.id, "Aprobado")}
+                            >
+                              Aprobar <CheckCircle2 size={15} />
+                            </button>
+                            <button
+                              type="button"
+                              className="text-button"
+                              onClick={() => handlePublicationDecision(pub.id, "Cambios solicitados")}
+                            >
+                              Solicitar cambios
+                            </button>
+                          </div>
+                        </div>
+                      ))
+                    )}
+                  </div>
+                </div>
+              )}
+            </section>
+          ) : (
+            <section className="placeholder">
+              <div className="eyebrow">
+                <span></span> ESPACIO NEXUS
+              </div>
+              <h1>{page}</h1>
+              <p>Inicia sesión desde “Acceso Clientes / Agencia” para ver tus datos reales o administrar la agencia.</p>
+              <button className="primary" onClick={() => setPage("Portafolio")}>
+                Ir al portafolio <ArrowRight size={17} />
+              </button>
+            </section>
+          )}
+        </main>
+
+        <footer className="footer">
+          <span>
+            NEXUS <b>✳</b> <small>Impulsamos ideas, conectamos el éxito.</small>
+          </span>
+          <span>Hecho para conectar ideas con personas.</span>
+        </footer>
+      </div>
+
+      {login && (
+        <div className="login-overlay">
+          <form className="login-card" onSubmit={handleAuthSubmit}>
+            <button
+              type="button"
+              className="login-close"
+              onClick={() => setLogin(false)}
+              aria-label="Cerrar"
+            >
+              <X size={20} />
+            </button>
+
+            <div style={{ display: "flex", gap: 8, marginBottom: 12 }}>
+              <button
+                type="button"
+                className={authMode === "login" ? "primary" : "text-button"}
+                onClick={() => {
+                  setAuthMode("login");
+                  setAuthError("");
+                  setAuthNotice("");
+                }}
+              >
+                Iniciar sesión
+              </button>
+              <button
+                type="button"
+                className={authMode === "register" ? "primary" : "text-button"}
+                onClick={() => {
+                  setAuthMode("register");
+                  setAuthError("");
+                  setAuthNotice("");
+                }}
+              >
+                Crear cuenta
+              </button>
+            </div>
+
+            <h2>{authMode === "login" ? "Acceso Clientes / Agencia" : "Crear cuenta en NEXUS"}</h2>
+            <p>
+              {authMode === "login"
+                ? "Inicia sesión con tu cuenta de NEXUS."
+                : "Registra tu correo y contraseña para acceder al portal."}
+            </p>
+
+            <label>
+              Correo electrónico
+              <input
+                type="email"
+                autoComplete="email"
+                required
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+              />
+            </label>
+
+            <label>
+              Contraseña
+              <input
+                type="password"
+                autoComplete={authMode === "login" ? "current-password" : "new-password"}
+                minLength={6}
+                required
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+              />
+            </label>
+
+            {authNotice && <p>{authNotice}</p>}
+            {authError && <p role="alert">{authError}</p>}
+
+            <button className="primary" type="submit" disabled={submitting}>
+              {submitting ? "Procesando..." : authMode === "login" ? "Iniciar sesión" : "Crear cuenta"}{" "}
+              <ArrowRight size={16} />
+            </button>
+          </form>
+        </div>
+      )}
+
+      <nav className="mobile-nav">
+        {nav.slice(0, 5).map(({ name, icon: Icon }) => (
+          <button key={name} onClick={() => setPage(name)} className={page === name ? "on" : ""}>
+            <Icon size={19} />
+            <span>{name.replace("Mis ", "")}</span>
+          </button>
+        ))}
+      </nav>
+
+      <button className="chat-fab" aria-label="Abrir asistente" onClick={() => setChat(!chat)}>
+        {chat ? <X /> : <MessageCircle />}
+      </button>
+
+      {chat && (
+        <div className="chat-panel">
+          <div className="chat-head">
+            <div>
+              <Sparkles size={18} />
+              <strong>Asistente NEXUS AI</strong>
+            </div>
+            <button onClick={() => setChat(false)} aria-label="Cerrar">
+              <X size={18} />
+            </button>
+          </div>
+          <div className="chat-body">
+            {chatTab === "menu" && (
+              <>
+                <span className="chat-label">TU ALIADO DIGITAL</span>
+                <h3>¡Hola! ¿En qué podemos ayudarte?</h3>
+                <p>Cotiza un proyecto o agenda una asesoría gratuita.</p>
+                <button type="button" onClick={() => setChatTab("quote")}>
+                  Cotizar un servicio para mi negocio <ArrowRight size={15} />
+                </button>
+                <button type="button" onClick={() => setChatTab("book")}>
+                  Agendar una asesoría gratuita <ArrowRight size={15} />
+                </button>
+              </>
+            )}
+
+            {chatTab === "quote" && (
+              <>
+                <span className="chat-label">COTIZADOR NEXUS</span>
+                <h3>Estimación rápida</h3>
+                <select
+                  value={quoteService}
+                  onChange={(e) => setQuoteService(e.target.value)}
+                  style={{ width: "100%", padding: 8, marginBottom: 8, borderRadius: 6, border: "1px solid #ddd" }}
+                >
+                  <option>Sitio Web Corporativo</option>
+                  <option>Gestión Mensual de Redes + Fanpages</option>
+                  <option>Campaña Integral + Landing</option>
+                </select>
+                <select
+                  value={quoteTier}
+                  onChange={(e) => setQuoteTier(e.target.value)}
+                  style={{ width: "100%", padding: 8, marginBottom: 8, borderRadius: 6, border: "1px solid #ddd" }}
+                >
+                  <option>Esencial</option>
+                  <option>Crecimiento</option>
+                  <option>Escala</option>
+                </select>
+                <p>
+                  Estimado referencial: <strong>${estimatePrice()} USD</strong>
+                </p>
+                <button type="button" onClick={() => setChatTab("book")}>
+                  Reservar asesoría para cotizar a detalle <ArrowRight size={15} />
+                </button>
+                <button type="button" onClick={() => setChatTab("menu")}>
+                  Volver al menú
+                </button>
+              </>
+            )}
+
+            {chatTab === "book" && (
+              <form onSubmit={handleBookAppointment}>
+                <span className="chat-label">AGENDAR ASESORÍA</span>
+                <h3>Reserva tu espacio</h3>
+                <input
+                  required
+                  placeholder="Tu nombre"
+                  value={apptName}
+                  onChange={(e) => setApptName(e.target.value)}
+                  style={{ width: "100%", padding: 8, marginBottom: 8, borderRadius: 6, border: "1px solid #ddd" }}
+                />
+                <input
+                  required
+                  placeholder="Teléfono o WhatsApp"
+                  value={apptPhone}
+                  onChange={(e) => setApptPhone(e.target.value)}
+                  style={{ width: "100%", padding: 8, marginBottom: 8, borderRadius: 6, border: "1px solid #ddd" }}
+                />
+                <input
+                  required
+                  type="datetime-local"
+                  value={apptDate}
+                  onChange={(e) => setApptDate(e.target.value)}
+                  style={{ width: "100%", padding: 8, marginBottom: 8, borderRadius: 6, border: "1px solid #ddd" }}
+                />
+                <button type="submit">
+                  Confirmar cita <ArrowRight size={15} />
+                </button>
+                <button type="button" onClick={() => setChatTab("menu")}>
+                  Volver al menú
+                </button>
+              </form>
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
