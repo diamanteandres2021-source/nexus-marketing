@@ -1203,7 +1203,7 @@ const companyWhatsappMap = Object.fromEntries(companies.map((c) => [c.id, c.what
         Eliminar
       </button>
     </div>
-<div className="case-card" style={{ padding: 18 }}>
+))}
 </div>          
 
                 <form className="case-card" style={{ padding: 18 }} onSubmit={handleCreateProject}>
