@@ -137,6 +137,13 @@ function isNexusAdmin(email?: string | null) {
   return (email ?? "").trim().toLowerCase() === ADMIN_EMAIL;
 }
 
+function buildWhatsAppReminderUrl(item: BillingItem, companyName: string) {
+  const estadoTexto = item.status === "vencido" ? "vencido" : "próximo a vencer";
+  const linkPagoTexto = item.payment_link ? `\nLink de pago: ${item.payment_link}` : "";
+  const message = `¡Hola ${companyName}! Te saludamos desde NEXUS. Te recordamos que tu plan "${item.plan_name}" por valor de $${Number(item.amount).toLocaleString()} se encuentra ${estadoTexto} (fecha: ${item.due_date}).${linkPagoTexto}\nPortal: https://nexus-marketing.vercel.app`;
+  return `https://wa.me/?text=${encodeURIComponent(message)}`;
+}
+
 function formatBillingStatus(status: BillingItem["status"]) {
   if (status === "al_dia") return { label: "Al día", color: "#15803d", bg: "#dcfce7" };
   if (status === "vencido") return { label: "Vencido", color: "#b91c1c", bg: "#fee2e2" };
@@ -1008,6 +1015,7 @@ export default function NexusApp() {
                             display: "flex",
                             justifyContent: "space-between",
                             alignItems: "center",
+                            flexWrap: "wrap",
                             gap: 12,
                             padding: "12px 0",
                             borderBottom: "1px solid #eee",
@@ -1034,13 +1042,24 @@ export default function NexusApp() {
                               {badge.label}
                             </span>
                             {item.status !== "al_dia" && (
-                              <button
-                                type="button"
-                                className="text-button"
-                                onClick={() => handleMarkBillingPaid(item.id)}
-                              >
-                                Marcar pagado
-                              </button>
+                              <>
+                                <a
+                                  href={buildWhatsAppReminderUrl(item, companyNameMap[item.company_id] || "Cliente")}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  className="primary"
+                                  style={{ display: "inline-flex", textDecoration: "none", padding: "6px 12px", fontSize: 12 }}
+                                >
+                                  WhatsApp <MessageCircle size={14} />
+                                </a>
+                                <button
+                                  type="button"
+                                  className="text-button"
+                                  onClick={() => handleMarkBillingPaid(item.id)}
+                                >
+                                  Marcar pagado
+                                </button>
+                              </>
                             )}
                           </div>
                         </div>
