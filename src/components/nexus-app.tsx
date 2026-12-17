@@ -186,6 +186,7 @@ export default function NexusApp() {
   const [chat, setChat] = useState(false);
   const [chatTab, setChatTab] = useState<"menu" | "quote" | "book">("menu");
   const [statusMsg, setStatusMsg] = useState("");
+  const [selectedProject, setSelectedProject] = useState<any | null>(null);
 
   // Auth
   const [session, setSession] = useState<Session | null>(null);
@@ -1146,21 +1147,73 @@ const companyWhatsappMap = Object.fromEntries(companies.map((c) => [c.id, c.what
                 <div className="case-card" style={{ padding: 18 }}>
                   <h3>Proyectos y etapas</h3>
                   {projects.map((pr) => (
-                    <div key={pr.id} style={{ padding: "10px 0", borderBottom: "1px solid #eee" }}>
-                      <strong>{pr.title}</strong>
-                      <div style={{ fontSize: 12, color: "#666" }}>{stages[(pr.stage || 1) - 1]}</div>
-                      {pr.stage < 4 && (
-                        <button
-                          type="button"
-                          className="text-button"
-                          style={{ marginTop: 6 }}
-                          onClick={() => handleAdvanceStage(pr)}
-                        >
-                          Avanzar etapa <ArrowRight size={14} />
-                        </button>
-                      )}
-                    </div>
-                  ))}
+  <div key={pr.id} style={{ padding: "10px 0", borderBottom: "1px solid #eee" }}>
+    <strong>{pr.title}</strong>
+    <div style={{ fontSize: 12, color: "#666" }}>{stages[(pr.stage || 1) - 1]}</div>
+    <div style={{ display: "flex", gap: 12, alignItems: "center", marginTop: 6 }}>
+      <button
+        type="button"
+        className="text-button"
+        onClick={() => setSelectedProject(pr)}
+      >
+        Abrir proyecto
+      </button>
+      {pr.stage < 4 && (
+        <button
+          type="button"
+          className="text-button"
+          onClick={() => handleAdvanceStage(pr)}
+        >
+          Avanzar etapa <ArrowRight size={14} />
+        </button>
+      )}
+    </div>
+  </div>
+))}
+
+</div>
+
+{selectedProject && (
+  <div className="case-card" style={{ padding: 18, marginTop: 18 }}>
+    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+      <h3>{selectedProject.title}</h3>
+      <button
+        type="button"
+        className="text-button"
+        onClick={() => setSelectedProject(null)}
+      >
+        Cerrar
+      </button>
+    </div>
+    <div style={{ fontSize: 13, color: "#666", marginTop: 4 }}>
+      Etapa actual: <strong>{stages[(selectedProject.stage || 1) - 1]}</strong>
+    </div>
+    {selectedProject.description && (
+      <p style={{ marginTop: 10 }}>{selectedProject.description}</p>
+    )}
+    {selectedProject.due_date && (
+      <div style={{ fontSize: 12, color: "#666", marginTop: 6 }}>
+        Fecha entrega: {selectedProject.due_date}
+      </div>
+    )}
+    {selectedProject.stage < 4 && (
+      <button
+        type="button"
+        className="primary"
+        style={{ marginTop: 12 }}
+        onClick={async () => {
+          await handleAdvanceStage(selectedProject);
+          setSelectedProject({
+            ...selectedProject,
+            stage: (selectedProject.stage || 1) + 1,
+          });
+        }}
+      >
+        Avanzar a siguiente etapa <ArrowRight size={14} />
+      </button>
+    )}
+  </div>
+)}
                 </div>
 
                 <div className="case-card" style={{ padding: 18 }}>
