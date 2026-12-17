@@ -146,7 +146,7 @@ function buildWhatsAppReminderUrl(item: BillingItem, companyName: string) {
     `Te recordamos que tu plan *"${item.plan_name}"* por valor de *$${Number(item.amount).toLocaleString()}* se encuentra *${estadoTexto}* (fecha: ${item.due_date}).\n\n` +
     `💳 *Medios de pago disponibles:*\n` +
     `• Bre-B Nequi: @3113493386\n` +
-    `• DaviPlata: @PLATA3113493386\n` +
+    `• Bre-B DaviPlata: @PLATA3113493386\n` +
     `• Nequi: 3113493386\n` +
     `• Ahorros Davivienda: 0570488477188913` +
     `${linkPagoTexto}\n\n` +
