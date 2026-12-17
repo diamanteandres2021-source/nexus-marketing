@@ -492,11 +492,37 @@ export default function NexusApp() {
         supabase.from("publications").select("*").eq("company_id", activeCompanyId).order("created_at", { ascending: false }),
         supabase.from("billing").select("*").eq("company_id", activeCompanyId).order("due_date", { ascending: true }),
       ]);
-      if (coRes.data) setCompanies(coRes.data);
-      if (prRes.data) setProjects(prRes.data);
-      if (puRes.data) setPublications(puRes.data);
-      if (!biRes.error && biRes.data) setBillingItems(biRes.data);
+     if (coRes.data) setCompanies(coRes.data);
+
+    let clientProjects = prRes.data || [];
+    const clientEmail = (
+      session?.user?.email ||
+      coRes.data?.[0]?.client_email ||
+      ""
+    )
+      .trim()
+      .toLowerCase();
+
+    if (clientEmail) {
+      const { data: emailProjects } = await supabase
+        .from("projects")
+        .select("*")
+        .ilike("client_email", clientEmail)
+        .order("created_at", { ascending: false });
+
+      if (emailProjects?.length) {
+        const mergedMap = new Map();
+        for (const p of [...clientProjects, ...emailProjects]) {
+          mergedMap.set(p.id, p);
+        }
+        clientProjects = Array.from(mergedMap.values());
+      }
     }
+
+    setProjects(clientProjects);
+    if (puRes.data) setPublications(puRes.data);
+    if (!biRes.error && biRes.data) setBillingItems(biRes.data);
+  }
   }, []);
 
   useEffect(() => {
