@@ -155,7 +155,7 @@ function buildWhatsAppReminderUrl(item: BillingItem, companyName: string) {
 
   return `https://wa.me/?text=${encodeURIComponent(message)}`;
 }
-}
+
 
 function formatBillingStatus(status: BillingItem["status"]) {
   if (status === "al_dia") return { label: "Al día", color: "#15803d", bg: "#dcfce7" };
