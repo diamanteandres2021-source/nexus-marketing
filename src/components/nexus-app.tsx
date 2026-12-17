@@ -97,7 +97,7 @@ type PortfolioCase = {
   published: boolean;
 };
 
-type CompanyItem = { id: string; name: string; whatsapp: string | null };
+type CompanyItem = { id: string; name: string; whatsapp: string | null; client_email: string | null };
 type ProjectItem = {
   id: string;
   company_id: string;
@@ -466,7 +466,7 @@ export default function NexusApp() {
   const loadWorkspaceData = useCallback(async (activeRole: string, activeCompanyId: string | null) => {
     if (activeRole === "Vista Agencia") {
       const [coRes, prRes, puRes, apRes, biRes] = await Promise.all([
-        supabase.from("companies").select("id, name, whatsapp").order("created_at", { ascending: true }),
+       supabase.from("companies").select("id, name, whatsapp, client_email").order("created_at", { ascending: true }),
         supabase.from("projects").select("*").order("created_at", { ascending: false }),
         supabase.from("publications").select("*").order("created_at", { ascending: false }),
         supabase.from("appointments").select("*").order("scheduled_at", { ascending: true }),
@@ -487,7 +487,7 @@ export default function NexusApp() {
       if (!biRes.error && biRes.data) setBillingItems(biRes.data);
     } else if (activeRole === "Vista Cliente" && activeCompanyId) {
       const [coRes, prRes, puRes, biRes] = await Promise.all([
-        supabase.from("companies").select("id, name, whatsapp").eq("id", activeCompanyId),
+        supabase.from("companies").select("id, name, whatsapp, client_email").eq("id", activeCompanyId),
         supabase.from("projects").select("*").eq("company_id", activeCompanyId).order("created_at", { ascending: false }),
         supabase.from("publications").select("*").eq("company_id", activeCompanyId).order("created_at", { ascending: false }),
         supabase.from("billing").select("*").eq("company_id", activeCompanyId).order("due_date", { ascending: true }),
