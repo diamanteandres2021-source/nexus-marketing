@@ -1114,9 +1114,9 @@ const companyWhatsappMap = Object.fromEntries(companies.map((c) => [c.id, c.what
                   <div style={{ fontSize: 28, fontWeight: 800, marginTop: 6 }}>{appointments.length}</div>
                 </div>
               </div>
-
-              <div className="case-grid">
-                <form className="case-card" style={{ padding: 18 }} onSubmit={handleCreateCompany}>
+<div className="case-card" style={{ padding: 18 }}>
+               <form onSubmit={handleCreateCompany}>
+                
         <h3>Nueva empresa cliente</h3>
         <input
           placeholder="Nombre de la marca o empresa"
@@ -1178,7 +1178,7 @@ const companyWhatsappMap = Object.fromEntries(companies.map((c) => [c.id, c.what
         Eliminar
       </button>
     </div>
-  ))}
+<div className="case-card" style={{ padding: 18 }}>
 </div>          
 
                 <form className="case-card" style={{ padding: 18 }} onSubmit={handleCreateProject}>
