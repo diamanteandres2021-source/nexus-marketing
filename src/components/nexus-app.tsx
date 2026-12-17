@@ -190,12 +190,14 @@ export default function NexusApp() {
   const [editProjectTitle, setEditProjectTitle] = useState("");
   const [editProjectDescription, setEditProjectDescription] = useState("");
   const [editProjectDueDate, setEditProjectDueDate] = useState("");
+  const [editProjectClientEmail, setEditProjectClientEmail] = useState("");
   const [isSavingProject, setIsSavingProject] = useState(false);
 
   useEffect(() => {
     if (selectedProject) {
       setEditProjectTitle(selectedProject.title || "");
       setEditProjectDescription(selectedProject.description || "");
+      setEditProjectClientEmail(selectedProject.client_email || "");
       setEditProjectDueDate(selectedProject.due_date || "");
     }
   }, [selectedProject]);
@@ -226,10 +228,14 @@ export default function NexusApp() {
     setIsSavingProject(true);
 
     const payload = {
-      title: editProjectTitle.trim(),
-      description: editProjectDescription.trim() || null,
-      due_date: editProjectDueDate || null,
-    };
+  title: editProjectTitle.trim(),
+  description: editProjectDescription.trim() || null,
+  due_date: editProjectDueDate || null,
+  client_email: editProjectClientEmail.trim().toLowerCase() || null,
+};
+  
+
+    
 
     const { error } = await supabase
       .from("projects")
@@ -1446,6 +1452,12 @@ const companyWhatsappMap = Object.fromEntries(companies.map((c) => [c.id, c.what
         value={editProjectDueDate}
         onChange={(e) => setEditProjectDueDate(e.target.value)}
       />
+      <input
+  type="email"
+  placeholder="Correo del cliente (ej. cliente@correo.com)"
+  value={editProjectClientEmail}
+  onChange={(e) => setEditProjectClientEmail(e.target.value)}
+/>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
         <button type="submit" className="primary" disabled={isSavingProject}>
           {isSavingProject ? "Guardando..." : "Guardar cambios"}
