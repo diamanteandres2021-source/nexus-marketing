@@ -635,6 +635,7 @@ export default function NexusApp() {
       description: reqDesc.trim() || null,
       due_date: reqDate || null,
       stage: 1,
+      
     });
     if (error) {
       setStatusMsg("Error Supabase: " + error.message);
@@ -1674,14 +1675,96 @@ const companyWhatsappMap = Object.fromEntries(companies.map((c) => [c.id, c.what
                     {projects.length === 0 ? (
                       <p>No tienes proyectos registrados aún.</p>
                     ) : (
-                      projects.map((pr) => (
-                        <div key={pr.id} style={{ padding: "10px 0", borderBottom: "1px solid #eee" }}>
-                          <strong>{pr.title}</strong>
-                          <div style={{ fontSize: 12, color: "#f26522", fontWeight: 700 }}>
-                            {stages[(pr.stage || 1) - 1]}
-                          </div>
+                     projects.map((pr: any) => {
+                const currentStage = pr.stage || 1;
+                const tasks = Array.isArray(pr.checklist) ? pr.checklist : [];
+                const logs = Array.isArray(pr.progress_log) ? pr.progress_log : [];
+
+                return (
+                  <div key={pr.id} style={{ padding: "12px 0", borderBottom: "1px solid #eee" }}>
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
+                      <strong>{pr.title}</strong>
+                      <span style={{ fontSize: 11, color: "#666" }}>
+                        {pr.due_date ? `Entrega: ${pr.due_date}` : ""}
+                      </span>
+                    </div>
+
+                    <div style={{ fontSize: 12, color: "#f26522", fontWeight: 700, marginTop: 2 }}>
+                      {stages[currentStage - 1]}
+                    </div>
+
+                    <div style={{ display: "flex", gap: 4, marginTop: 6 }}>
+                      {[1, 2, 3, 4].map((step) => (
+                        <div
+                          key={step}
+                          style={{
+                            flex: 1,
+                            height: 6,
+                            borderRadius: 999,
+                            background: step <= currentStage ? "#ff5a1f" : "#e5e7eb",
+                          }}
+                        />
+                      ))}
+                    </div>
+
+                    {pr.description && (
+                      <p style={{ fontSize: 12, color: "#444", marginTop: 8, marginBottom: 4 }}>
+                        {pr.description}
+                      </p>
+                    )}
+
+                    {tasks.length > 0 && (
+                      <div style={{ marginTop: 8 }}>
+                        <div style={{ fontSize: 11, fontWeight: 700, color: "#555", marginBottom: 4 }}>
+                          Entregables:
                         </div>
-                      ))
+                        <div style={{ display: "grid", gap: 4 }}>
+                          {tasks.map((t: any) => (
+                            <div
+                              key={t.id}
+                              style={{
+                                fontSize: 12,
+                                display: "flex",
+                                alignItems: "center",
+                                gap: 6,
+                                color: t.done ? "#888" : "#222",
+                                textDecoration: t.done ? "line-through" : "none",
+                              }}
+                            >
+                              <span>{t.done ? "✅" : "⬜"}</span>
+                              <span>{t.title}</span>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    {logs.length > 0 && (
+                      <div style={{ marginTop: 8 }}>
+                        <div style={{ fontSize: 11, fontWeight: 700, color: "#555", marginBottom: 4 }}>
+                          Últimos avances:
+                        </div>
+                        <div style={{ display: "grid", gap: 4 }}>
+                          {logs.map((entry: any) => (
+                            <div
+                              key={entry.id}
+                              style={{
+                                background: "#f9fafb",
+                                borderRadius: 6,
+                                padding: "6px 8px",
+                                fontSize: 11,
+                              }}
+                            >
+                              <div style={{ color: "#777", fontSize: 10 }}>{entry.date}</div>
+                              <div>{entry.text}</div>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                );
+              })
                     )}
                   </div>
 
