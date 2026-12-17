@@ -97,7 +97,7 @@ type PortfolioCase = {
   published: boolean;
 };
 
-type CompanyItem = { id: string; name: string };
+type CompanyItem = { id: string; name: string; whatsapp: string | null };
 type ProjectItem = {
   id: string;
   company_id: string;
@@ -137,7 +137,20 @@ function isNexusAdmin(email?: string | null) {
   return (email ?? "").trim().toLowerCase() === ADMIN_EMAIL;
 }
 
-function buildWhatsAppReminderUrl(item: BillingItem, companyName: string) {
+function normalizeWhatsAppPhone(rawPhone?: string | null) {
+  const digits = (rawPhone ?? "").replace(/\D/g, "");
+  if (!digits) return "";
+  if (digits.length === 10 && digits.startsWith("3")) {
+    return `57${digits}`;
+  }
+  return digits;
+}
+
+function buildWhatsAppReminderUrl(
+  item: BillingItem,
+  companyName: string,
+  companyWhatsapp?: string | null
+) {
   const estadoTexto = item.status === "vencido" ? "vencido" : "próximo a vencer";
   const linkPagoTexto = item.payment_link ? `\nLink de pago: ${item.payment_link}` : "";
 
@@ -153,7 +166,9 @@ function buildWhatsAppReminderUrl(item: BillingItem, companyName: string) {
     `Cuando realices el pago, por favor envíanos el comprobante por este medio. Quedamos atentos, ¡un abrazo!\n` +
     `Portal: https://nexus-marketing.vercel.app`;
 
-  return `https://wa.me/?text=${encodeURIComponent(message)}`;
+  const phone = normalizeWhatsAppPhone(companyWhatsapp);
+  const baseUrl = phone ? `https://wa.me/${phone}` : "https://wa.me/";
+  return `${baseUrl}?text=${encodeURIComponent(message)}`;
 }
 
 
@@ -197,6 +212,7 @@ export default function NexusApp() {
   const [reqDate, setReqDate] = useState("");
 
   const [newCompanyName, setNewCompanyName] = useState("");
+ const [newCompanyWhatsapp, setNewCompanyWhatsapp] = useState("");
   const [newCase, setNewCase] = useState({
     name: "",
     category: "Sitios Web",
@@ -250,7 +266,7 @@ export default function NexusApp() {
   const loadWorkspaceData = useCallback(async (activeRole: string, activeCompanyId: string | null) => {
     if (activeRole === "Vista Agencia") {
       const [coRes, prRes, puRes, apRes, biRes] = await Promise.all([
-        supabase.from("companies").select("id, name").order("created_at", { ascending: true }),
+        supabase.from("companies").select("id, name, whatsapp").order("created_at", { ascending: true }),
         supabase.from("projects").select("*").order("created_at", { ascending: false }),
         supabase.from("publications").select("*").order("created_at", { ascending: false }),
         supabase.from("appointments").select("*").order("scheduled_at", { ascending: true }),
@@ -271,7 +287,7 @@ export default function NexusApp() {
       if (!biRes.error && biRes.data) setBillingItems(biRes.data);
     } else if (activeRole === "Vista Cliente" && activeCompanyId) {
       const [coRes, prRes, puRes, biRes] = await Promise.all([
-        supabase.from("companies").select("id, name").eq("id", activeCompanyId),
+        supabase.from("companies").select("id, name, whatsapp").eq("id", activeCompanyId),
         supabase.from("projects").select("*").eq("company_id", activeCompanyId).order("created_at", { ascending: false }),
         supabase.from("publications").select("*").eq("company_id", activeCompanyId).order("created_at", { ascending: false }),
         supabase.from("billing").select("*").eq("company_id", activeCompanyId).order("due_date", { ascending: true }),
@@ -439,15 +455,19 @@ export default function NexusApp() {
     await loadWorkspaceData(role, companyId);
   }
 
-  async function handleCreateCompany(e: React.FormEvent) {
+ async function handleCreateCompany(e: React.FormEvent) {
     e.preventDefault();
     if (!newCompanyName.trim()) return;
-    const { error } = await supabase.from("companies").insert({ name: newCompanyName.trim() });
+    const cleanWhatsapp = newCompanyWhatsapp.trim() || null;
+    const { error } = await supabase
+      .from("companies")
+      .insert({ name: newCompanyName.trim(), whatsapp: cleanWhatsapp });
     if (error) {
       setStatusMsg("Error Supabase: " + error.message);
       return;
     }
     setNewCompanyName("");
+    setNewCompanyWhatsapp("");
     setStatusMsg("Empresa cliente creada.");
     await loadWorkspaceData(role, companyId);
   }
@@ -620,7 +640,7 @@ export default function NexusApp() {
   };
 
   const companyNameMap = Object.fromEntries(companies.map((c) => [c.id, c.name]));
-
+const companyWhatsappMap = Object.fromEntries(companies.map((c) => [c.id, c.whatsapp]));
   return (
     <div className="app">
       <aside className="sidebar">
@@ -885,17 +905,23 @@ export default function NexusApp() {
 
               <div className="case-grid">
                 <form className="case-card" style={{ padding: 18 }} onSubmit={handleCreateCompany}>
-                  <h3>Nueva empresa cliente</h3>
-                  <input
-                    placeholder="Nombre de la marca o empresa"
-                    value={newCompanyName}
-                    onChange={(e) => setNewCompanyName(e.target.value)}
-                    style={{ width: "100%", padding: 10, margin: "10px 0", borderRadius: 6, border: "1px solid #ddd" }}
-                  />
-                  <button className="primary" type="submit">
-                    Crear empresa <Plus size={16} />
-                  </button>
-                </form>
+        <h3>Nueva empresa cliente</h3>
+        <input
+          placeholder="Nombre de la marca o empresa"
+          value={newCompanyName}
+          onChange={(e) => setNewCompanyName(e.target.value)}
+          style={{ width: "100%", padding: 10, margin: "10px 0", borderRadius: 6, border: "1px solid #ddd" }}
+        />
+        <input
+          placeholder="WhatsApp cliente (ej. 3001234567 o 573001234567)"
+          value={newCompanyWhatsapp}
+          onChange={(e) => setNewCompanyWhatsapp(e.target.value)}
+          style={{ width: "100%", padding: 10, margin: "4px 0 10px", borderRadius: 6, border: "1px solid #ddd" }}
+        />
+        <button className="primary" type="submit">
+          Crear empresa <Plus size={16} />
+        </button>
+      </form>
 
                 <form className="case-card" style={{ padding: 18 }} onSubmit={handleCreateProject}>
                   <h3>Nuevo proyecto (4 etapas)</h3>
@@ -1057,7 +1083,7 @@ export default function NexusApp() {
                             {item.status !== "al_dia" && (
                               <>
                                 <a
-                                  href={buildWhatsAppReminderUrl(item, companyNameMap[item.company_id] || "Cliente")}
+                                  href={buildWhatsAppReminderUrl(item, companyNameMap[item.company_id] || "Cliente", companyWhatsappMap[item.company_id])}
                                   target="_blank"
                                   rel="noreferrer"
                                   className="primary"
