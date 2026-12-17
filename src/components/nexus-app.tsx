@@ -268,6 +268,117 @@ export default function NexusApp() {
     setProjects((prev) => prev.filter((p) => p.id !== projectId));
     setSelectedProject(null);
   }
+  const [newLogNote, setNewLogNote] = useState("");
+  const [newTaskTitle, setNewTaskTitle] = useState("");
+
+  async function handleAddProgressLog(e: React.FormEvent) {
+    e.preventDefault();
+    if (!selectedProject || !newLogNote.trim()) return;
+
+    const currentLog = Array.isArray(selectedProject.progress_log)
+      ? selectedProject.progress_log
+      : [];
+
+    const entry = {
+      id: Date.now().toString(),
+      text: newLogNote.trim(),
+      date: new Date().toLocaleDateString("es-CO", {
+        day: "2-digit",
+        month: "short",
+        year: "numeric",
+      }),
+    };
+
+    const nextLog = [entry, ...currentLog];
+
+    const { error } = await supabase
+      .from("projects")
+      .update({ progress_log: nextLog })
+      .eq("id", selectedProject.id);
+
+    if (error) {
+      alert("No se pudo guardar el avance.");
+      return;
+    }
+
+    setProjects((prev) =>
+      prev.map((p) =>
+        p.id === selectedProject.id ? { ...p, progress_log: nextLog } : p
+      )
+    );
+    setSelectedProject((prev: any) =>
+      prev ? { ...prev, progress_log: nextLog } : null
+    );
+    setNewLogNote("");
+  }
+
+  async function handleAddChecklistItem(e: React.FormEvent) {
+    e.preventDefault();
+    if (!selectedProject || !newTaskTitle.trim()) return;
+
+    const currentTasks = Array.isArray(selectedProject.checklist)
+      ? selectedProject.checklist
+      : [];
+
+    const task = {
+      id: Date.now().toString(),
+      title: newTaskTitle.trim(),
+      done: false,
+    };
+
+    const nextTasks = [...currentTasks, task];
+
+    const { error } = await supabase
+      .from("projects")
+      .update({ checklist: nextTasks })
+      .eq("id", selectedProject.id);
+
+    if (error) {
+      alert("No se pudo agregar la tarea.");
+      return;
+    }
+
+    setProjects((prev) =>
+      prev.map((p) =>
+        p.id === selectedProject.id ? { ...p, checklist: nextTasks } : p
+      )
+    );
+    setSelectedProject((prev: any) =>
+      prev ? { ...prev, checklist: nextTasks } : null
+    );
+    setNewTaskTitle("");
+  }
+
+  async function handleToggleChecklistItem(taskId: string) {
+    if (!selectedProject) return;
+
+    const currentTasks = Array.isArray(selectedProject.checklist)
+      ? selectedProject.checklist
+      : [];
+
+    const nextTasks = currentTasks.map((t: any) =>
+      t.id === taskId ? { ...t, done: !t.done } : t
+    );
+
+    const { error } = await supabase
+      .from("projects")
+      .update({ checklist: nextTasks })
+      .eq("id", selectedProject.id);
+
+    if (error) {
+      alert("No se pudo actualizar la tarea.");
+      return;
+    }
+
+    setProjects((prev) =>
+      prev.map((p) =>
+        p.id === selectedProject.id ? { ...p, checklist: nextTasks } : p
+      )
+    );
+    setSelectedProject((prev: any) =>
+      prev ? { ...prev, checklist: nextTasks } : null
+    );
+  }
 
   // Auth
   const [session, setSession] = useState<Session | null>(null);
@@ -1348,6 +1459,84 @@ const companyWhatsappMap = Object.fromEntries(companies.map((c) => [c.id, c.what
         </button>
       </div>
     </form>
+    <div style={{ marginTop: 20, borderTop: "1px solid #eee", paddingTop: 14 }}>
+      <h4 style={{ marginBottom: 8 }}>Entregables / Checklist</h4>
+      <form onSubmit={handleAddChecklistItem} style={{ display: "flex", gap: 6, marginBottom: 10 }}>
+        <input
+          type="text"
+          value={newTaskTitle}
+          onChange={(e) => setNewTaskTitle(e.target.value)}
+          placeholder="Nueva tarea (ej. Aprobar artes)"
+          style={{ flex: 1 }}
+        />
+        <button type="submit" className="text-button">
+          Agregar
+        </button>
+      </form>
+      {(selectedProject.checklist || []).length === 0 ? (
+        <p style={{ fontSize: 12, color: "#666" }}>Aún no hay entregables agregados.</p>
+      ) : (
+        <div style={{ display: "grid", gap: 6 }}>
+          {(selectedProject.checklist || []).map((task: any) => (
+            <label
+              key={task.id}
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: 8,
+                fontSize: 13,
+                cursor: "pointer",
+                textDecoration: task.done ? "line-through" : "none",
+                color: task.done ? "#888" : "inherit",
+              }}
+            >
+              <input
+                type="checkbox"
+                checked={!!task.done}
+                onChange={() => handleToggleChecklistItem(task.id)}
+              />
+              {task.title}
+            </label>
+          ))}
+        </div>
+      )}
+    </div>
+
+    <div style={{ marginTop: 20, borderTop: "1px solid #eee", paddingTop: 14 }}>
+      <h4 style={{ marginBottom: 8 }}>Bitácora de avances (visible para el cliente)</h4>
+      <form onSubmit={handleAddProgressLog} style={{ display: "flex", gap: 6, marginBottom: 10 }}>
+        <input
+          type="text"
+          value={newLogNote}
+          onChange={(e) => setNewLogNote(e.target.value)}
+          placeholder="Escribe un avance..."
+          style={{ flex: 1 }}
+        />
+        <button type="submit" className="primary">
+          Publicar
+        </button>
+      </form>
+      {(selectedProject.progress_log || []).length === 0 ? (
+        <p style={{ fontSize: 12, color: "#666" }}>Sin novedades todavía.</p>
+      ) : (
+        <div style={{ display: "grid", gap: 8 }}>
+          {(selectedProject.progress_log || []).map((entry: any) => (
+            <div
+              key={entry.id}
+              style={{
+                background: "#f9fafb",
+                borderRadius: 8,
+                padding: "8px 10px",
+                fontSize: 12,
+              }}
+            >
+              <div style={{ color: "#666", fontSize: 11 }}>{entry.date}</div>
+              <div>{entry.text}</div>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
   </div>
 )}
                 </div>
