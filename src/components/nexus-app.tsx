@@ -139,21 +139,22 @@ function isNexusAdmin(email?: string | null) {
 
 function buildWhatsAppReminderUrl(item: BillingItem, companyName: string) {
   const estadoTexto = item.status === "vencido" ? "vencido" : "próximo a vencer";
-  const linkPagoTexto = item.payment_link ? `\n🔗 Link de pago: ${item.payment_link}` : "";
+  const linkPagoTexto = item.payment_link ? `\nLink de pago: ${item.payment_link}` : "";
 
   const message =
-    `¡Hola *${companyName}*! 👋 Te saludamos desde *NEXUS*.\n\n` +
+    `¡Hola *${companyName}*! Te saludamos desde *NEXUS*.\n\n` +
     `Te recordamos que tu plan *"${item.plan_name}"* por valor de *$${Number(item.amount).toLocaleString()}* se encuentra *${estadoTexto}* (fecha: ${item.due_date}).\n\n` +
-    `💳 *Medios de pago disponibles:*\n` +
+    `*Medios de pago disponibles:*\n` +
     `• Bre-B Nequi: @3113493386\n` +
-    `• Bre-B DaviPlata: @PLATA3113493386\n` +
+    `• DaviPlata: @PLATA3113493386\n` +
     `• Nequi: 3113493386\n` +
     `• Ahorros Davivienda: 0570488477188913` +
     `${linkPagoTexto}\n\n` +
     `Cuando realices el pago, por favor envíanos el comprobante por este medio. Quedamos atentos, ¡un abrazo!\n` +
-    `🌐 Portal: https://nexus-marketing.vercel.app`;
+    `Portal: https://nexus-marketing.vercel.app`;
 
   return `https://wa.me/?text=${encodeURIComponent(message)}`;
+}
 }
 
 function formatBillingStatus(status: BillingItem["status"]) {
