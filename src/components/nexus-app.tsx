@@ -1228,7 +1228,7 @@ const companyWhatsappMap = Object.fromEntries(companies.map((c) => [c.id, c.what
                       </div>
                     ))
                   )}
-                </div>
+                
               </div>
 
               <div className="case-card" style={{ padding: 18, marginTop: 24 }}>
