@@ -547,11 +547,36 @@ export default function NexusApp() {
       }
 
       if (error || !data?.length) {
-        setAuthError("Tu cuenta aún no tiene empresa o rol asignado en NEXUS.");
-        setRole("Vista Pública");
-        setCompanyId(null);
-        return;
-      }
+  const normalizedEmail = (currentUser.email || "").trim().toLowerCase();
+
+  if (normalizedEmail) {
+    const { data: matchedCompanies, error: companyError } = await supabase
+      .from("companies")
+      .select("id, client_email")
+      .ilike("client_email", normalizedEmail);
+
+    if (!active) return;
+
+    const matchedCompany = matchedCompanies?.find(
+      (c) => (c.client_email || "").trim().toLowerCase() === normalizedEmail
+    );
+
+    if (!companyError && matchedCompany?.id) {
+      setAuthError("");
+      setRole("Vista Cliente");
+      setCompanyId(matchedCompany.id);
+      await loadWorkspaceData("Vista Cliente", matchedCompany.id);
+      return;
+    }
+  }
+
+  setAuthError("Tu cuenta aún no tiene empresa o rol asignado en NEXUS.");
+  setRole("Vista Pública");
+  setCompanyId(null);
+  return;
+}
+
+      
 
       const adminRow = data.find((m) => m.role === "admin");
       if (adminRow) {
