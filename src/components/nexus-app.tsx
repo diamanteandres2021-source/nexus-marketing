@@ -15,6 +15,7 @@ import {
   MessageCircle,
   PanelLeft,
   Plus,
+  Receipt,
   Sparkles,
   Trash2,
   Users,
@@ -80,6 +81,7 @@ const nav = [
   { name: "Mis publicaciones", icon: LayoutGrid },
   { name: "Mis proyectos", icon: PanelLeft },
   { name: "Mis resultados", icon: BarChart3 },
+  { name: "Facturación", icon: Receipt },
   { name: "Pedir nuevo trabajo", icon: Plus },
 ];
 
@@ -121,9 +123,24 @@ type AppointmentItem = {
   phone: string;
   scheduled_at: string;
 };
+type BillingItem = {
+  id: string;
+  company_id: string;
+  plan_name: string;
+  amount: number;
+  due_date: string;
+  status: "al_dia" | "pendiente" | "vencido";
+  payment_link: string | null;
+};
 
 function isNexusAdmin(email?: string | null) {
   return (email ?? "").trim().toLowerCase() === ADMIN_EMAIL;
+}
+
+function formatBillingStatus(status: BillingItem["status"]) {
+  if (status === "al_dia") return { label: "Al día", color: "#15803d", bg: "#dcfce7" };
+  if (status === "vencido") return { label: "Vencido", color: "#b91c1c", bg: "#fee2e2" };
+  return { label: "Pendiente", color: "#c2410c", bg: "#ffedd5" };
 }
 
 export default function NexusApp() {
@@ -151,6 +168,7 @@ export default function NexusApp() {
   const [projects, setProjects] = useState<ProjectItem[]>([]);
   const [publications, setPublications] = useState<PublicationItem[]>([]);
   const [appointments, setAppointments] = useState<AppointmentItem[]>([]);
+  const [billingItems, setBillingItems] = useState<BillingItem[]>([]);
 
   // Client & Admin forms
   const [feedbackDrafts, setFeedbackDrafts] = useState<Record<string, string>>({});
@@ -183,6 +201,14 @@ export default function NexusApp() {
     copy: "",
     media_url: "",
   });
+  const [newBilling, setNewBilling] = useState({
+    company_id: "",
+    plan_name: "",
+    amount: "",
+    due_date: "",
+    status: "pendiente" as BillingItem["status"],
+    payment_link: "",
+  });
 
   // Chat quote & booking
   const [quoteService, setQuoteService] = useState("Sitio Web Corporativo");
@@ -203,31 +229,37 @@ export default function NexusApp() {
 
   const loadWorkspaceData = useCallback(async (activeRole: string, activeCompanyId: string | null) => {
     if (activeRole === "Vista Agencia") {
-      const [coRes, prRes, puRes, apRes] = await Promise.all([
+      const [coRes, prRes, puRes, apRes, biRes] = await Promise.all([
         supabase.from("companies").select("id, name").order("created_at", { ascending: true }),
         supabase.from("projects").select("*").order("created_at", { ascending: false }),
         supabase.from("publications").select("*").order("created_at", { ascending: false }),
         supabase.from("appointments").select("*").order("scheduled_at", { ascending: true }),
+        supabase.from("billing").select("*").order("due_date", { ascending: true }),
       ]);
       if (coRes.data) {
         setCompanies(coRes.data);
         if (coRes.data[0]) {
-          setNewProject((prev) => ({ ...prev, company_id: prev.company_id || coRes.data[0].id }));
-          setNewPub((prev) => ({ ...prev, company_id: prev.company_id || coRes.data[0].id }));
+          const firstId = coRes.data[0].id;
+          setNewProject((prev) => ({ ...prev, company_id: prev.company_id || firstId }));
+          setNewPub((prev) => ({ ...prev, company_id: prev.company_id || firstId }));
+          setNewBilling((prev) => ({ ...prev, company_id: prev.company_id || firstId }));
         }
       }
       if (prRes.data) setProjects(prRes.data);
       if (puRes.data) setPublications(puRes.data);
       if (apRes.data) setAppointments(apRes.data);
+      if (!biRes.error && biRes.data) setBillingItems(biRes.data);
     } else if (activeRole === "Vista Cliente" && activeCompanyId) {
-      const [coRes, prRes, puRes] = await Promise.all([
+      const [coRes, prRes, puRes, biRes] = await Promise.all([
         supabase.from("companies").select("id, name").eq("id", activeCompanyId),
         supabase.from("projects").select("*").eq("company_id", activeCompanyId).order("created_at", { ascending: false }),
         supabase.from("publications").select("*").eq("company_id", activeCompanyId).order("created_at", { ascending: false }),
+        supabase.from("billing").select("*").eq("company_id", activeCompanyId).order("due_date", { ascending: true }),
       ]);
       if (coRes.data) setCompanies(coRes.data);
       if (prRes.data) setProjects(prRes.data);
       if (puRes.data) setPublications(puRes.data);
+      if (!biRes.error && biRes.data) setBillingItems(biRes.data);
     }
   }, []);
 
@@ -494,6 +526,46 @@ export default function NexusApp() {
     await loadWorkspaceData(role, companyId);
   }
 
+  async function handleCreateBilling(e: React.FormEvent) {
+    e.preventDefault();
+    const numericAmount = Number(newBilling.amount);
+    if (!newBilling.company_id || !newBilling.plan_name.trim() || !numericAmount || !newBilling.due_date) return;
+
+    const { error } = await supabase.from("billing").insert({
+      company_id: newBilling.company_id,
+      plan_name: newBilling.plan_name.trim(),
+      amount: numericAmount,
+      due_date: newBilling.due_date,
+      status: newBilling.status,
+      payment_link: newBilling.payment_link.trim() || null,
+    });
+
+    if (error) {
+      setStatusMsg("Error Supabase: " + error.message);
+      return;
+    }
+    setNewBilling((prev) => ({
+      ...prev,
+      plan_name: "",
+      amount: "",
+      due_date: "",
+      status: "pendiente",
+      payment_link: "",
+    }));
+    setStatusMsg("Cobro registrado en Facturación.");
+    await loadWorkspaceData(role, companyId);
+  }
+
+  async function handleMarkBillingPaid(id: string) {
+    const { error } = await supabase.from("billing").update({ status: "al_dia" }).eq("id", id);
+    if (error) {
+      setStatusMsg("Error Supabase: " + error.message);
+      return;
+    }
+    setStatusMsg("Estado de facturación actualizado a Al día.");
+    await loadWorkspaceData(role, companyId);
+  }
+
   async function handleBookAppointment(e: React.FormEvent) {
     e.preventDefault();
     if (!apptName.trim() || !apptPhone.trim() || !apptDate) return;
@@ -526,6 +598,8 @@ export default function NexusApp() {
     const mult = quoteTier === "Esencial" ? 1 : quoteTier === "Crecimiento" ? 1.35 : 1.8;
     return Math.round(base * mult);
   };
+
+  const companyNameMap = Object.fromEntries(companies.map((c) => [c.id, c.name]));
 
   return (
     <div className="app">
@@ -772,7 +846,7 @@ export default function NexusApp() {
                 <span></span> PANEL ADMINISTRADOR NEXUS
               </div>
               <h1>Gestión NEXUS — {page}</h1>
-              <p>Administra clientes, portafolio, proyectos, publicaciones de aprobación y citas.</p>
+              <p>Administra clientes, portafolio, proyectos, publicaciones de aprobación, facturación y citas.</p>
 
               <div className="case-grid" style={{ marginBottom: 28 }}>
                 <div className="case-card" style={{ padding: 18 }}>
@@ -862,6 +936,118 @@ export default function NexusApp() {
                     Publicar en parrilla <Plus size={16} />
                   </button>
                 </form>
+              </div>
+
+              <div className="case-grid" style={{ marginTop: 24 }}>
+                <form className="case-card" style={{ padding: 18 }} onSubmit={handleCreateBilling}>
+                  <h3>Registrar cobro / plan</h3>
+                  <select
+                    value={newBilling.company_id}
+                    onChange={(e) => setNewBilling({ ...newBilling, company_id: e.target.value })}
+                    style={{ width: "100%", padding: 10, margin: "6px 0", borderRadius: 6, border: "1px solid #ddd" }}
+                  >
+                    {companies.map((co) => (
+                      <option key={co.id} value={co.id}>
+                        {co.name}
+                      </option>
+                    ))}
+                  </select>
+                  <input
+                    required
+                    placeholder="Plan (ej. Plan Crecimiento Mensual)"
+                    value={newBilling.plan_name}
+                    onChange={(e) => setNewBilling({ ...newBilling, plan_name: e.target.value })}
+                    style={{ width: "100%", padding: 10, margin: "6px 0", borderRadius: 6, border: "1px solid #ddd" }}
+                  />
+                  <input
+                    required
+                    type="number"
+                    placeholder="Valor (ej. 1500000)"
+                    value={newBilling.amount}
+                    onChange={(e) => setNewBilling({ ...newBilling, amount: e.target.value })}
+                    style={{ width: "100%", padding: 10, margin: "6px 0", borderRadius: 6, border: "1px solid #ddd" }}
+                  />
+                  <input
+                    required
+                    type="date"
+                    value={newBilling.due_date}
+                    onChange={(e) => setNewBilling({ ...newBilling, due_date: e.target.value })}
+                    style={{ width: "100%", padding: 10, margin: "6px 0", borderRadius: 6, border: "1px solid #ddd" }}
+                  />
+                  <select
+                    value={newBilling.status}
+                    onChange={(e) => setNewBilling({ ...newBilling, status: e.target.value as BillingItem["status"] })}
+                    style={{ width: "100%", padding: 10, margin: "6px 0", borderRadius: 6, border: "1px solid #ddd" }}
+                  >
+                    <option value="pendiente">Pendiente</option>
+                    <option value="al_dia">Al día</option>
+                    <option value="vencido">Vencido</option>
+                  </select>
+                  <input
+                    placeholder="Link de pago (opcional)"
+                    value={newBilling.payment_link}
+                    onChange={(e) => setNewBilling({ ...newBilling, payment_link: e.target.value })}
+                    style={{ width: "100%", padding: 10, margin: "6px 0", borderRadius: 6, border: "1px solid #ddd" }}
+                  />
+                  <button className="primary" type="submit" style={{ marginTop: 8 }}>
+                    Guardar cobro <Plus size={16} />
+                  </button>
+                </form>
+
+                <div className="case-card" style={{ padding: 18, gridColumn: "span 2" }}>
+                  <h3>Estado de facturación por cliente</h3>
+                  {billingItems.length === 0 ? (
+                    <p style={{ fontSize: 13 }}>Aún no hay registros de facturación.</p>
+                  ) : (
+                    billingItems.map((item) => {
+                      const badge = formatBillingStatus(item.status);
+                      return (
+                        <div
+                          key={item.id}
+                          style={{
+                            display: "flex",
+                            justifyContent: "space-between",
+                            alignItems: "center",
+                            gap: 12,
+                            padding: "12px 0",
+                            borderBottom: "1px solid #eee",
+                          }}
+                        >
+                          <div>
+                            <strong>{companyNameMap[item.company_id] || "Cliente"}</strong> · {item.plan_name}
+                            <div style={{ fontSize: 12, color: "#666", marginTop: 2 }}>
+                              Valor: <strong>${Number(item.amount).toLocaleString()}</strong> · Vence:{" "}
+                              {item.due_date}
+                            </div>
+                          </div>
+                          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                            <span
+                              style={{
+                                fontSize: 12,
+                                fontWeight: 700,
+                                color: badge.color,
+                                background: badge.bg,
+                                padding: "4px 10px",
+                                borderRadius: 999,
+                              }}
+                            >
+                              {badge.label}
+                            </span>
+                            {item.status !== "al_dia" && (
+                              <button
+                                type="button"
+                                className="text-button"
+                                onClick={() => handleMarkBillingPaid(item.id)}
+                              >
+                                Marcar pagado
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })
+                  )}
+                </div>
               </div>
 
               <div className="case-grid" style={{ marginTop: 24 }}>
@@ -970,7 +1156,7 @@ export default function NexusApp() {
                 <span></span> PORTAL DE CLIENTE NEXUS
               </div>
               <h1>{page === "Inicio" ? "Hola, bienvenido a tu espacio." : page}</h1>
-              <p>Revisa tus publicaciones, el avance de tus proyectos o solicita un nuevo trabajo.</p>
+              <p>Revisa tus publicaciones, el avance de tus proyectos, tu facturación o solicita un nuevo trabajo.</p>
 
               {page === "Pedir nuevo trabajo" ? (
                 <form className="case-card" style={{ padding: 20, maxWidth: 540 }} onSubmit={handleClientRequest}>
@@ -998,6 +1184,53 @@ export default function NexusApp() {
                     Enviar solicitud <ArrowRight size={16} />
                   </button>
                 </form>
+              ) : page === "Facturación" ? (
+                <div className="case-grid">
+                  {billingItems.length === 0 ? (
+                    <div className="case-card" style={{ padding: 20 }}>
+                      <h3>Estado de cuenta</h3>
+                      <p>No tienes cobros o mensualidades registradas por el momento.</p>
+                    </div>
+                  ) : (
+                    billingItems.map((item) => {
+                      const badge = formatBillingStatus(item.status);
+                      return (
+                        <div key={item.id} className="case-card" style={{ padding: 20 }}>
+                          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
+                            <h3>{item.plan_name}</h3>
+                            <span
+                              style={{
+                                fontSize: 12,
+                                fontWeight: 700,
+                                color: badge.color,
+                                background: badge.bg,
+                                padding: "4px 10px",
+                                borderRadius: 999,
+                              }}
+                            >
+                              {badge.label}
+                            </span>
+                          </div>
+                          <div style={{ fontSize: 22, fontWeight: 800, margin: "10px 0" }}>
+                            ${Number(item.amount).toLocaleString()}
+                          </div>
+                          <p style={{ fontSize: 13, marginBottom: 14 }}>Próximo vencimiento: {item.due_date}</p>
+                          {item.payment_link && item.status !== "al_dia" && (
+                            <a
+                              href={item.payment_link}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="primary"
+                              style={{ display: "inline-flex", textDecoration: "none" }}
+                            >
+                              Pagar ahora <ArrowUpRight size={16} />
+                            </a>
+                          )}
+                        </div>
+                      );
+                    })
+                  )}
+                </div>
               ) : (
                 <div className="case-grid">
                   <div className="case-card" style={{ padding: 18 }}>
