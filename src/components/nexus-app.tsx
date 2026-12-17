@@ -674,7 +674,16 @@ export default function NexusApp() {
     setStatusMsg("Empresa cliente creada.");
     await loadWorkspaceData(role, companyId);
   }
-
+async function handleDeleteCompany(id: string, name: string) {
+  if (!window.confirm(`¿Eliminar la empresa "${name}"? Esto también podría borrar sus proyectos, publicaciones y cobros asociados.`)) return;
+  const { error } = await supabase.from("companies").delete().eq("id", id);
+  if (error) {
+    setStatusMsg("Error al eliminar empresa: " + error.message);
+    return;
+  }
+  setStatusMsg(`Empresa "${name}" eliminada.`);
+  await loadWorkspaceData(role, companyId);
+}
   async function handleCreateCase(e: React.FormEvent) {
     e.preventDefault();
     if (!newCase.name.trim()) return;
@@ -1120,6 +1129,7 @@ const companyWhatsappMap = Object.fromEntries(companies.map((c) => [c.id, c.what
           value={newCompanyWhatsapp}
           onChange={(e) => setNewCompanyWhatsapp(e.target.value)}
           style={{ width: "100%", padding: 10, margin: "4px 0 10px", borderRadius: 6, border: "1px solid #ddd" }}
+         
         />
          <input
   type="email"
@@ -1132,6 +1142,44 @@ const companyWhatsappMap = Object.fromEntries(companies.map((c) => [c.id, c.what
           Crear empresa <Plus size={16} />
         </button>
       </form>
+      <div style={{ marginTop: 14, display: "grid", gap: 8 }}>
+  {companies.map((c) => (
+    <div
+      key={c.id}
+      style={{
+        display: "flex",
+        justifyContent: "space-between",
+        alignItems: "center",
+        padding: "8px 10px",
+        borderRadius: 6,
+        border: "1px solid #eee",
+        gap: 8,
+      }}
+    >
+      <div style={{ fontSize: 13 }}>
+        <strong>{c.name}</strong>
+        {c.client_email && (
+          <div style={{ color: "#666", fontSize: 12 }}>{c.client_email}</div>
+        )}
+      </div>
+      <button
+        type="button"
+        onClick={() => handleDeleteCompany(c.id, c.name)}
+        style={{
+          background: "#fee2e2",
+          color: "#b91c1c",
+          border: "none",
+          borderRadius: 6,
+          padding: "5px 10px",
+          fontSize: 12,
+          cursor: "pointer",
+        }}
+      >
+        Eliminar
+      </button>
+    </div>
+  ))}
+</div>          
 
                 <form className="case-card" style={{ padding: 18 }} onSubmit={handleCreateProject}>
                   <h3>Nuevo proyecto (4 etapas)</h3>
