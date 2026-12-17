@@ -187,6 +187,87 @@ export default function NexusApp() {
   const [chatTab, setChatTab] = useState<"menu" | "quote" | "book">("menu");
   const [statusMsg, setStatusMsg] = useState("");
   const [selectedProject, setSelectedProject] = useState<any | null>(null);
+  const [editProjectTitle, setEditProjectTitle] = useState("");
+  const [editProjectDescription, setEditProjectDescription] = useState("");
+  const [editProjectDueDate, setEditProjectDueDate] = useState("");
+  const [isSavingProject, setIsSavingProject] = useState(false);
+
+  useEffect(() => {
+    if (selectedProject) {
+      setEditProjectTitle(selectedProject.title || "");
+      setEditProjectDescription(selectedProject.description || "");
+      setEditProjectDueDate(selectedProject.due_date || "");
+    }
+  }, [selectedProject]);
+
+  async function handleSetProjectStage(project: ProjectItem, nextStage: number) {
+    const clamped = Math.max(1, Math.min(4, nextStage));
+    const { error } = await supabase
+      .from("projects")
+      .update({ stage: clamped })
+      .eq("id", project.id);
+
+    if (error) {
+      alert("No se pudo actualizar la etapa.");
+      return;
+    }
+
+    setProjects((prev) =>
+      prev.map((p) => (p.id === project.id ? { ...p, stage: clamped } : p))
+    );
+    setSelectedProject((prev) =>
+      prev && prev.id === project.id ? { ...prev, stage: clamped } : prev
+    );
+  }
+
+  async function handleSaveProjectDetails(e: React.FormEvent) {
+    e.preventDefault();
+    if (!selectedProject) return;
+    setIsSavingProject(true);
+
+    const payload = {
+      title: editProjectTitle.trim(),
+      description: editProjectDescription.trim() || null,
+      due_date: editProjectDueDate || null,
+    };
+
+    const { error } = await supabase
+      .from("projects")
+      .update(payload)
+      .eq("id", selectedProject.id);
+
+    setIsSavingProject(false);
+
+    if (error) {
+      alert("No se pudieron guardar los cambios del proyecto.");
+      return;
+    }
+
+    setProjects((prev) =>
+      prev.map((p) => (p.id === selectedProject.id ? { ...p, ...payload } : p))
+    );
+    setSelectedProject((prev) =>
+      prev ? { ...prev, ...payload } : null
+    );
+  }
+
+  async function handleDeleteProject(projectId: string) {
+    const ok = window.confirm("¿Seguro que quieres eliminar este proyecto? Esta acción no se puede deshacer.");
+    if (!ok) return;
+
+    const { error } = await supabase
+      .from("projects")
+      .delete()
+      .eq("id", projectId);
+
+    if (error) {
+      alert("No se pudo eliminar el proyecto.");
+      return;
+    }
+
+    setProjects((prev) => prev.filter((p) => p.id !== projectId));
+    setSelectedProject(null);
+  }
 
   // Auth
   const [session, setSession] = useState<Session | null>(null);
@@ -1185,33 +1266,88 @@ const companyWhatsappMap = Object.fromEntries(companies.map((c) => [c.id, c.what
         Cerrar
       </button>
     </div>
-    <div style={{ fontSize: 13, color: "#666", marginTop: 4 }}>
-      Etapa actual: <strong>{stages[(selectedProject.stage || 1) - 1]}</strong>
-    </div>
-    {selectedProject.description && (
-      <p style={{ marginTop: 10 }}>{selectedProject.description}</p>
-    )}
-    {selectedProject.due_date && (
-      <div style={{ fontSize: 12, color: "#666", marginTop: 6 }}>
-        Fecha entrega: {selectedProject.due_date}
+
+    <div style={{ marginTop: 12 }}>
+      <div style={{ fontSize: 13, color: "#666", marginBottom: 8 }}>
+        Etapa actual: <strong>{stages[(selectedProject.stage || 1) - 1]}</strong>
       </div>
-    )}
-    {selectedProject.stage < 4 && (
-      <button
-        type="button"
-        className="primary"
-        style={{ marginTop: 12 }}
-        onClick={async () => {
-          await handleAdvanceStage(selectedProject);
-          setSelectedProject({
-            ...selectedProject,
-            stage: (selectedProject.stage || 1) + 1,
-          });
-        }}
-      >
-        Avanzar a siguiente etapa <ArrowRight size={14} />
-      </button>
-    )}
+      <div style={{ display: "flex", gap: 6 }}>
+        {[1, 2, 3, 4].map((step) => {
+          const current = selectedProject.stage || 1;
+          const active = step <= current;
+          return (
+            <button
+              key={step}
+              type="button"
+              onClick={() => handleSetProjectStage(selectedProject, step)}
+              style={{
+                flex: 1,
+                height: 10,
+                borderRadius: 999,
+                border: "none",
+                cursor: "pointer",
+                background: active ? "#ff5a1f" : "#e5e7eb",
+              }}
+              title={stages[step - 1]}
+            />
+          );
+        })}
+      </div>
+      <div style={{ display: "flex", gap: 8, marginTop: 12, flexWrap: "wrap" }}>
+        {(selectedProject.stage || 1) > 1 && (
+          <button
+            type="button"
+            className="text-button"
+            onClick={() => handleSetProjectStage(selectedProject, (selectedProject.stage || 1) - 1)}
+          >
+            Retroceder etapa
+          </button>
+        )}
+        {(selectedProject.stage || 1) < 4 && (
+          <button
+            type="button"
+            className="primary"
+            onClick={() => handleSetProjectStage(selectedProject, (selectedProject.stage || 1) + 1)}
+          >
+            Avanzar etapa <ArrowRight size={14} />
+          </button>
+        )}
+      </div>
+    </div>
+
+    <form onSubmit={handleSaveProjectDetails} style={{ marginTop: 16, display: "grid", gap: 10 }}>
+      <input
+        type="text"
+        value={editProjectTitle}
+        onChange={(e) => setEditProjectTitle(e.target.value)}
+        placeholder="Título del proyecto"
+        required
+      />
+      <textarea
+        value={editProjectDescription}
+        onChange={(e) => setEditProjectDescription(e.target.value)}
+        placeholder="Descripción o resumen del proyecto"
+        rows={3}
+      />
+      <input
+        type="date"
+        value={editProjectDueDate}
+        onChange={(e) => setEditProjectDueDate(e.target.value)}
+      />
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
+        <button type="submit" className="primary" disabled={isSavingProject}>
+          {isSavingProject ? "Guardando..." : "Guardar cambios"}
+        </button>
+        <button
+          type="button"
+          className="text-button"
+          style={{ color: "#dc2626" }}
+          onClick={() => handleDeleteProject(selectedProject.id)}
+        >
+          Eliminar proyecto
+        </button>
+      </div>
+    </form>
   </div>
 )}
                 </div>
