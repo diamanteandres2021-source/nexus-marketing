@@ -412,6 +412,7 @@ export default function NexusApp() {
 
   const [newCompanyName, setNewCompanyName] = useState("");
  const [newCompanyWhatsapp, setNewCompanyWhatsapp] = useState("");
+  const [newCompanyEmail, setNewCompanyEmail] = useState("");
   const [newCase, setNewCase] = useState({
     name: "",
     category: "Sitios Web",
@@ -659,15 +660,17 @@ export default function NexusApp() {
     e.preventDefault();
     if (!newCompanyName.trim()) return;
     const cleanWhatsapp = newCompanyWhatsapp.trim() || null;
+   const cleanEmail = newCompanyEmail.trim().toLowerCase() || null;
     const { error } = await supabase
       .from("companies")
-      .insert({ name: newCompanyName.trim(), whatsapp: cleanWhatsapp });
+   .insert({ name: newCompanyName.trim(), whatsapp: cleanWhatsapp, client_email: cleanEmail });
     if (error) {
       setStatusMsg("Error Supabase: " + error.message);
       return;
     }
     setNewCompanyName("");
     setNewCompanyWhatsapp("");
+   setNewCompanyEmail("");
     setStatusMsg("Empresa cliente creada.");
     await loadWorkspaceData(role, companyId);
   }
@@ -1118,6 +1121,13 @@ const companyWhatsappMap = Object.fromEntries(companies.map((c) => [c.id, c.what
           onChange={(e) => setNewCompanyWhatsapp(e.target.value)}
           style={{ width: "100%", padding: 10, margin: "4px 0 10px", borderRadius: 6, border: "1px solid #ddd" }}
         />
+         <input
+  type="email"
+  placeholder="Correo del cliente (ej. cliente@correo.com)"
+  value={newCompanyEmail}
+  onChange={(e) => setNewCompanyEmail(e.target.value)}
+  style={{ width: "100%", padding: 10, margin: "4px 0 10px", borderRadius: 6, border: "1px solid #ddd" }}
+/>         
         <button className="primary" type="submit">
           Crear empresa <Plus size={16} />
         </button>
