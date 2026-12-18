@@ -1294,6 +1294,12 @@ const companyWhatsappMap = Object.fromEntries(companies.map((c) => [c.id, c.what
                     onChange={(e) => setNewPub({ ...newPub, copy: e.target.value })}
                     style={{ width: "100%", padding: 10, margin: "6px 0", borderRadius: 6, border: "1px solid #ddd" }}
                   />
+                  <input
+  placeholder="URL de YouTube (No listado) o imagen"
+  value={newPub.media_url}
+  onChange={(e) => setNewPub({ ...newPub, media_url: e.target.value })}
+  style={{ width: "100%", padding: 10, margin: "6px 0", borderRadius: 6, border: "1px solid #ddd" }}
+/>
                   <button className="primary" type="submit" style={{ marginTop: 8 }}>
                     Publicar en parrilla <Plus size={16} />
                   </button>
@@ -1908,6 +1914,21 @@ const companyWhatsappMap = Object.fromEntries(companies.map((c) => [c.id, c.what
                             <span style={{ fontSize: 12, fontWeight: 700 }}>{pub.status}</span>
                           </div>
                           {pub.copy && <p style={{ fontSize: 13 }}>{pub.copy}</p>}
+                          {pub.feedback && (
+  <div
+    style={{
+      margin: "8px 0",
+      padding: "8px 10px",
+      borderRadius: 6,
+      background: "#fff7ed",
+      border: "1px solid #fdba74",
+      fontSize: 13,
+      color: "#9a3412",
+    }}
+  >
+    <strong>Observación del cliente:</strong> {pub.feedback}
+  </div>
+)}
                           {pub.media_url && (
   <div style={{ margin: "10px 0", borderRadius: 8, overflow: "hidden", border: "1px solid #eee", background: "#f8fafc" }}>
     {getYouTubeEmbedUrl(pub.media_url) ? (
