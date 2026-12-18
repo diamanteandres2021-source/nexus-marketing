@@ -834,7 +834,16 @@ async function handleDeleteCompany(id: string, name: string) {
     setNewPub((prev) => ({ ...prev, title: "", publish_date: "", copy: "", media_url: "" }));
     setStatusMsg("Publicación enviada a aprobación del cliente.");
     await loadWorkspaceData(role, companyId);
+  }async function handleDeletePub(pubId: string) {
+  if (!confirm("¿Seguro que quieres eliminar esta publicación?")) return;
+  const { error } = await supabase.from("publications").delete().eq("id", pubId);
+  if (error) {
+    setStatusMsg("Error al eliminar: " + error.message);
+    return;
   }
+  setPublications((prev) => prev.filter((p) => p.id !== pubId));
+  setStatusMsg("Publicación eliminada.");
+}
 
   async function handleCreateBilling(e: React.FormEvent) {
     e.preventDefault();
@@ -1902,7 +1911,7 @@ const companyWhatsappMap = Object.fromEntries(companies.map((c) => [c.id, c.what
                     )}
                   </div>
 
-                  <div className="case-card" style={{ padding: 18, gridColumn: "span 2" }}>
+     
                     <h3>Aprobación de publicaciones</h3>
                     {publications.length === 0 ? (
                       <p>No hay publicaciones pendientes por revisar.</p>
@@ -1911,7 +1920,26 @@ const companyWhatsappMap = Object.fromEntries(companies.map((c) => [c.id, c.what
                         <div key={pub.id} style={{ padding: "12px 0", borderBottom: "1px solid #eee" }}>
                           <div style={{ display: "flex", justifyContent: "space-between", gap: 10 }}>
                             <strong>{pub.title}</strong>
-                            <span style={{ fontSize: 12, fontWeight: 700 }}>{pub.status}</span>
+                         <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+  <span style={{ fontSize: 12, fontWeight: 700 }}>{pub.status}</span>
+  {role === "Vista Agencia" && (
+    <button
+      type="button"
+      onClick={() => handleDeletePub(pub.id)}
+      style={{
+        fontSize: 11,
+        padding: "4px 8px",
+        borderRadius: 6,
+        border: "1px solid #fecaca",
+        background: "#fef2f2",
+        color: "#b91c1c",
+        cursor: "pointer",
+      }}
+    >
+      Eliminar
+    </button>
+  )}
+</div>
                           </div>
                           {pub.copy && <p style={{ fontSize: 13 }}>{pub.copy}</p>}
                           {pub.feedback && (
