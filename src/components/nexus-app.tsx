@@ -1314,7 +1314,51 @@ const companyWhatsappMap = Object.fromEntries(companies.map((c) => [c.id, c.what
                   </button>
                 </form>
               </div>
+</form>
+      </div>
 
+      <div className="case-card" style={{ padding: 18, marginTop: 16 }}>
+        <h3>Publicaciones creadas</h3>
+        {publications.length === 0 ? (
+          <p>No hay publicaciones registradas.</p>
+        ) : (
+          publications.map((pub) => (
+            <div
+              key={pub.id}
+              style={{
+                padding: "10px 0",
+                borderBottom: "1px solid #eee",
+                display: "flex",
+                justifyContent: "space-between",
+                alignItems: "center",
+                gap: 12,
+              }}
+            >
+              <div>
+                <strong>{pub.title}</strong>
+                <div style={{ fontSize: 12, opacity: 0.75 }}>Estado: {pub.status}</div>
+              </div>
+              <button
+                type="button"
+                onClick={() => handleDeletePub(pub.id)}
+                style={{
+                  fontSize: 11,
+                  padding: "4px 8px",
+                  borderRadius: 6,
+                  border: "1px solid #fecaca",
+                  background: "#fef2f2",
+                  color: "#b91c1c",
+                  cursor: "pointer",
+                }}
+              >
+                Eliminar
+              </button>
+            </div>
+          ))
+        )}
+      </div>
+
+      <div className="case-grid" style={{ marginTop: 24 }}>
               <div className="case-grid" style={{ marginTop: 24 }}>
                 <form className="case-card" style={{ padding: 18 }} onSubmit={handleCreateBilling}>
                   <h3>Registrar cobro / plan</h3>
