@@ -1922,7 +1922,7 @@ const companyWhatsappMap = Object.fromEntries(companies.map((c) => [c.id, c.what
                             <strong>{pub.title}</strong>
                          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
   <span style={{ fontSize: 12, fontWeight: 700 }}>{pub.status}</span>
-  {role === "Vista Agencia" && (
+ {(role as string) === "Vista Agencia" && (
     <button
       type="button"
       onClick={() => handleDeletePub(pub.id)}
