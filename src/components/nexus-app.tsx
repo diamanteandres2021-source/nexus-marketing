@@ -1314,8 +1314,8 @@ const companyWhatsappMap = Object.fromEntries(companies.map((c) => [c.id, c.what
                   </button>
                 </form>
               </div>
-</form>
-      </div>
+
+      
 
       <div className="case-card" style={{ padding: 18, marginTop: 16 }}>
         <h3>Publicaciones creadas</h3>
