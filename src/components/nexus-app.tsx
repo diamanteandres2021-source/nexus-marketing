@@ -1337,6 +1337,28 @@ const companyWhatsappMap = Object.fromEntries(companies.map((c) => [c.id, c.what
               <div>
                 <strong>{pub.title}</strong>
                 <div style={{ fontSize: 12, opacity: 0.75 }}>Estado: {pub.status}</div>
+                {((pub as any).client_comment ||
+                  (pub as any).feedback ||
+                  (pub as any).notes ||
+                  (pub as any).review_note) && (
+                  <div
+                    style={{
+                      marginTop: 6,
+                      padding: "6px 10px",
+                      borderRadius: 6,
+                      background: "#fff7ed",
+                      border: "1px solid #fed7aa",
+                      fontSize: 12,
+                      color: "#9a3412",
+                    }}
+                  >
+                    <strong>Comentario del cliente:</strong>{" "}
+                    {(pub as any).client_comment ||
+                      (pub as any).feedback ||
+                      (pub as any).notes ||
+                      (pub as any).review_note}
+                  </div>
+                )}
               </div>
               <button
                 type="button"
