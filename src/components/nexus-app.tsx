@@ -199,7 +199,7 @@ export default function NexusApp() {
   const [editProjectDueDate, setEditProjectDueDate] = useState("");
   const [editProjectClientEmail, setEditProjectClientEmail] = useState("");
   const [isSavingProject, setIsSavingProject] = useState(false);
-
+const [adminDrafts, setAdminDrafts] = useState<Record<string, string>>({});
   useEffect(() => {
     if (selectedProject) {
       setEditProjectTitle(selectedProject.title || "");
@@ -208,7 +208,24 @@ export default function NexusApp() {
       setEditProjectDueDate(selectedProject.due_date || "");
     }
   }, [selectedProject]);
+async function handleSaveAdminComment(pubId: string) {
+    const comment = (adminDrafts[pubId] ?? "").trim();
+    const { error } = await supabase
+      .from("publications")
+      .update({ admin_comment: comment })
+      .eq("id", pubId);
 
+    if (error) {
+      alert("Error al guardar el comentario: " + error.message);
+      return;
+    }
+
+    setPublications((prev: any[]) =>
+      prev.map((p) => (p.id === pubId ? { ...p, admin_comment: comment } : p))
+    );
+    alert("Comentario guardado para el cliente.");
+  }
+    
   async function handleSetProjectStage(project: ProjectItem, nextStage: number) {
     const clamped = Math.max(1, Math.min(4, nextStage));
     const { error } = await supabase
@@ -1359,6 +1376,39 @@ const companyWhatsappMap = Object.fromEntries(companies.map((c) => [c.id, c.what
                       (pub as any).review_note}
                   </div>
                 )}
+                <div style={{ marginTop: 8, display: "flex", gap: 6, alignItems: "center" }}>
+                  <input
+                    type="text"
+                    placeholder="Escribe una nota para el cliente..."
+                    value={adminDrafts[pub.id] ?? (pub as any).admin_comment ?? ""}
+                    onChange={(e) =>
+                      setAdminDrafts((prev) => ({ ...prev, [pub.id]: e.target.value }))
+                    }
+                    style={{
+                      flex: 1,
+                      minWidth: 220,
+                      fontSize: 12,
+                      padding: "5px 8px",
+                      borderRadius: 6,
+                      border: "1px solid #d1d5db",
+                    }}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => handleSaveAdminComment(pub.id)}
+                    style={{
+                      fontSize: 11,
+                      padding: "5px 10px",
+                      borderRadius: 6,
+                      border: "1px solid #fdba74",
+                      background: "#fff7ed",
+                      color: "#c2410c",
+                      cursor: "pointer",
+                    }}
+                  >
+                    Guardar nota
+                  </button>
+                </div>
               </div>
               <button
                 type="button"
@@ -2007,6 +2057,21 @@ const companyWhatsappMap = Object.fromEntries(companies.map((c) => [c.id, c.what
   )}
   
       </div>
+       {(pub as any).admin_comment && (
+                <div
+                  style={{
+                    marginTop: 8,
+                    padding: "8px 10px",
+                    borderRadius: 6,
+                    background: "#eff6ff",
+                    border: "1px solid #bfdbfe",
+                    fontSize: 12,
+                    color: "#1e40af",
+                  }}
+                >
+                  <strong>Nota de la agencia:</strong> {(pub as any).admin_comment}
+                </div>
+              )}                     
     </div>                         
                           
                           {pub.copy && <p style={{ fontSize: 13 }}>{pub.copy}</p>}
