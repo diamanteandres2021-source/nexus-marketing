@@ -1358,7 +1358,7 @@ const companyWhatsappMap = Object.fromEntries(companies.map((c) => [c.id, c.what
         )}
       </div>
 
-      <div className="case-grid" style={{ marginTop: 24 }}>
+    
               <div className="case-grid" style={{ marginTop: 24 }}>
                 <form className="case-card" style={{ padding: 18 }} onSubmit={handleCreateBilling}>
                   <h3>Registrar cobro / plan</h3>
