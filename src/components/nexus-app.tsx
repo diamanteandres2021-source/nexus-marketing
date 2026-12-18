@@ -1939,8 +1939,11 @@ const companyWhatsappMap = Object.fromEntries(companies.map((c) => [c.id, c.what
       Eliminar
     </button>
   )}
+  
+      </div>
+    </div>                         
 </div>
-                          </div>
+                          
                           {pub.copy && <p style={{ fontSize: 13 }}>{pub.copy}</p>}
                           {pub.feedback && (
   <div
