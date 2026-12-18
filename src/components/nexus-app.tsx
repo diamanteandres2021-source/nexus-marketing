@@ -23,7 +23,14 @@ import {
 } from "lucide-react";
 import "./nexus.css";
 import "./login.css";
-
+function getYouTubeEmbedUrl(url?: string | null): string | null {
+  if (!url) return null;
+  const trimmed = url.trim();
+  const match = trimmed.match(
+    /(?:youtube\.com\/(?:watch\?v=|embed\/|shorts\/)|youtu\.be\/)([A-Za-z0-9_-]{11})/
+  );
+  return match ? `https://www.youtube.com/embed/${match[1]}` : null;
+}
 const ADMIN_EMAIL = "diamanteandres2021@gmail.com";
 const brand =
   "https://cdn.enter.pro/visual_resources/100839181/3c78c0721f69409a923b31f71408c3ee/16fb9a6b.png";
@@ -1901,6 +1908,25 @@ const companyWhatsappMap = Object.fromEntries(companies.map((c) => [c.id, c.what
                             <span style={{ fontSize: 12, fontWeight: 700 }}>{pub.status}</span>
                           </div>
                           {pub.copy && <p style={{ fontSize: 13 }}>{pub.copy}</p>}
+                          {pub.media_url && (
+  <div style={{ margin: "10px 0", borderRadius: 8, overflow: "hidden", border: "1px solid #eee", background: "#f8fafc" }}>
+    {getYouTubeEmbedUrl(pub.media_url) ? (
+      <iframe
+        src={getYouTubeEmbedUrl(pub.media_url)!}
+        title={pub.title || "Video de publicación"}
+        style={{ width: "100%", aspectRatio: "16 / 9", border: 0, display: "block" }}
+        allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+        allowFullScreen
+      />
+    ) : (
+      <img
+        src={pub.media_url}
+        alt={pub.title || "Imagen de publicación"}
+        style={{ width: "100%", maxHeight: 380, objectFit: "contain", display: "block" }}
+      />
+    )}
+  </div>
+)}
                           <input
                             placeholder="Comentario o ajuste (opcional)"
                             value={feedbackDrafts[pub.id] ?? pub.feedback ?? ""}
