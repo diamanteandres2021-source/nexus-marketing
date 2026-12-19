@@ -1883,8 +1883,7 @@ const companyWhatsappMap = Object.fromEntries(companies.map((c) => [c.id, c.what
                     )}
                   </div>
                 ))}
-              </div>
-            </section>
+              </section>
           ) : role === "Vista Cliente" ? (
             <section className="placeholder">
               <div className="eyebrow">
