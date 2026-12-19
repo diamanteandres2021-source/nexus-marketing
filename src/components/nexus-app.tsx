@@ -1183,7 +1183,7 @@ const companyWhatsappMap = Object.fromEntries(companies.map((c) => [c.id, c.what
                 <span></span> PANEL ADMINISTRADOR NEXUS
               </div>
               {page === "Inicio" && (
-  <>
+              <>
               <h1>Gestión NEXUS — {page}</h1>
               <p>Administra clientes, portafolio, proyectos, publicaciones de aprobación, facturación y citas.</p>
 
@@ -1200,6 +1200,9 @@ const companyWhatsappMap = Object.fromEntries(companies.map((c) => [c.id, c.what
                   <strong>Citas Agendadas</strong>
                   <div style={{ fontSize: 28, fontWeight: 800, marginTop: 6 }}>{appointments.length}</div>
                   </div>
+                </div>
+    </>
+  )}
 {page === "Documentos" && (
   <section>
     <h1>Documentos</h1>
