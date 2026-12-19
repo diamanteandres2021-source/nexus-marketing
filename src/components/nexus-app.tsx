@@ -215,6 +215,13 @@ function normalizeWhatsAppPhone(rawPhone?: string | null) {
   return digits;
 }
 
+function normalizeUrl(raw?: string | null) {
+  const trimmed = (raw ?? "").trim();
+  if (!trimmed) return null;
+  if (/^https?:\/\//i.test(trimmed)) return trimmed;
+  return `https://${trimmed}`;
+}
+
 function buildWhatsAppReminderUrl(
   item: BillingItem,
   companyName: string,
@@ -310,7 +317,11 @@ export default function NexusApp() {
   const [submitting, setSubmitting] = useState(false);
 
   // Data
-  const [cases, setCases] = useState<PortfolioCase[]>(fallbackCases);
+  const [cases, setCases] = useState<PortfolioCase[]>([]);
+  const [editingCaseId, setEditingCaseId] = useState<string | null>(null);
+  const [newCaseImageFile, setNewCaseImageFile] = useState<File | null>(null);
+  const [savingCase, setSavingCase] = useState(false);
+
   const [companies, setCompanies] = useState<CompanyItem[]>([]);
   const [projects, setProjects] = useState<ProjectItem[]>([]);
   const [publications, setPublications] = useState<PublicationItem[]>([]);
@@ -635,8 +646,8 @@ export default function NexusApp() {
       .from("portfolio_cases")
       .select("*")
       .order("created_at", { ascending: false });
-    if (!error && data && data.length > 0) {
-      setCases(data);
+    if (!error) {
+      setCases((data as PortfolioCase[]) || []);
     }
   }, []);
 
@@ -1190,25 +1201,22 @@ export default function NexusApp() {
     await loadWorkspaceData(role, companyId);
   }
 
-  async function handleCreateCase(e: React.FormEvent) {
-    e.preventDefault();
-    if (!newCase.name.trim()) return;
-    const { error } = await supabase.from("portfolio_cases").insert({
-      name: newCase.name.trim(),
-      category: newCase.category,
-      result: newCase.result.trim() || null,
-      image_url:
-        newCase.image_url.trim() ||
-        "https://images.unsplash.com/photo-1460925895917-afdab827c52f?auto=format&fit=crop&w=900&q=80",
-      quote: newCase.quote.trim() || null,
-      website_url: newCase.website_url.trim() || null,
-      fanpage_url: newCase.fanpage_url.trim() || null,
-      published: true,
+  function handleStartEditCase(c: PortfolioCase) {
+    setEditingCaseId(c.id);
+    setNewCase({
+      name: c.name || "",
+      category: c.category || "Sitios Web",
+      result: c.result || "",
+      image_url: c.image_url || "",
+      quote: c.quote || "",
+      website_url: c.website_url || "",
+      fanpage_url: c.fanpage_url || "",
     });
-    if (error) {
-      setStatusMsg("Error Supabase: " + error.message);
-      return;
-    }
+    setNewCaseImageFile(null);
+  }
+
+  function handleResetCaseForm() {
+    setEditingCaseId(null);
     setNewCase({
       name: "",
       category: "Sitios Web",
@@ -1218,17 +1226,84 @@ export default function NexusApp() {
       website_url: "",
       fanpage_url: "",
     });
-    setStatusMsg("Caso agregado al portafolio público.");
-    await loadPortfolio();
+    setNewCaseImageFile(null);
+  }
+
+  async function handleCreateCase(e: React.FormEvent) {
+    e.preventDefault();
+    if (!newCase.name.trim()) return;
+
+    setSavingCase(true);
+    try {
+      let finalImageUrl = normalizeUrl(newCase.image_url);
+
+      if (newCaseImageFile) {
+        const safeName = newCaseImageFile.name
+          .toLowerCase()
+          .replace(/[^a-z0-9._-]/g, "-")
+          .replace(/-+/g, "-");
+        const filePath = `portafolio/${Date.now()}-${safeName}`;
+
+        const { error: uploadError } = await supabase.storage
+          .from("report-assets")
+          .upload(filePath, newCaseImageFile, {
+            contentType: newCaseImageFile.type || "image/png",
+            upsert: false,
+          });
+
+        if (uploadError) {
+          setStatusMsg("Error subiendo imagen del portafolio: " + uploadError.message);
+          return;
+        }
+
+        const { data: pubData } = supabase.storage
+          .from("report-assets")
+          .getPublicUrl(filePath);
+        finalImageUrl = pubData.publicUrl;
+      }
+
+      const payload = {
+        name: newCase.name.trim(),
+        category: newCase.category,
+        result: newCase.result.trim() || null,
+        image_url:
+          finalImageUrl ||
+          "https://images.unsplash.com/photo-1460925895917-afdab827c52f?auto=format&fit=crop&w=900&q=80",
+        quote: newCase.quote.trim() || null,
+        website_url: normalizeUrl(newCase.website_url),
+        fanpage_url: normalizeUrl(newCase.fanpage_url),
+        published: true,
+      };
+
+      const { error } = editingCaseId
+        ? await supabase.from("portfolio_cases").update(payload).eq("id", editingCaseId)
+        : await supabase.from("portfolio_cases").insert(payload);
+
+      if (error) {
+        setStatusMsg("Error Supabase: " + error.message);
+        return;
+      }
+
+      setStatusMsg(
+        editingCaseId
+          ? "Caso actualizado en el portafolio público."
+          : "Caso agregado al portafolio público."
+      );
+      handleResetCaseForm();
+      await loadPortfolio();
+    } finally {
+      setSavingCase(false);
+    }
   }
 
   async function handleDeleteCase(id: string) {
-    if (id.startsWith("demo-")) return;
+    if (!window.confirm("¿Eliminar este caso del portafolio?")) return;
     const { error } = await supabase.from("portfolio_cases").delete().eq("id", id);
     if (error) {
       setStatusMsg("Error Supabase: " + error.message);
       return;
     }
+    if (editingCaseId === id) handleResetCaseForm();
     setStatusMsg("Caso eliminado del portafolio.");
     await loadPortfolio();
   }
@@ -1493,6 +1568,8 @@ export default function NexusApp() {
     reportFilterCompany === "all"
       ? reports
       : reports.filter((r) => r.company_id === reportFilterCompany);
+
+  const publicCases = cases.length > 0 ? cases : fallbackCases;
 
   // Calendar calculations
   const appointmentsByDay = useMemo(() => {
@@ -2382,7 +2459,7 @@ export default function NexusApp() {
                 </div>
 
                 <div className="case-grid">
-                  {cases
+                  {publicCases
                     .filter((c) => filter === "Todos" || c.category === filter)
                     .map((c) => (
                       <article className="case-card" key={c.id}>
@@ -3300,8 +3377,11 @@ export default function NexusApp() {
               {page === "Portafolio" && (
                 <div className="case-grid">
                   <form className="case-card" style={{ padding: 18 }} onSubmit={handleCreateCase}>
-                    <h3>Agregar caso al portafolio</h3>
+                    <h3>
+                      {editingCaseId ? "Editar caso del portafolio" : "Agregar caso al portafolio"}
+                    </h3>
                     <input
+                      required
                       placeholder="Nombre del cliente/caso"
                       value={newCase.name}
                       onChange={(e) => setNewCase({ ...newCase, name: e.target.value })}
@@ -3352,40 +3432,153 @@ export default function NexusApp() {
                         border: "1px solid #ddd",
                       }}
                     />
-                    <button className="primary" type="submit" style={{ marginTop: 8 }}>
-                      Agregar al portafolio <Plus size={16} />
-                    </button>
+                    <input
+                      placeholder="URL sitio web del cliente (ej. keikicomercializadora.com)"
+                      value={newCase.website_url}
+                      onChange={(e) => setNewCase({ ...newCase, website_url: e.target.value })}
+                      style={{
+                        width: "100%",
+                        padding: 10,
+                        margin: "6px 0",
+                        borderRadius: 6,
+                        border: "1px solid #ddd",
+                      }}
+                    />
+                    <input
+                      placeholder="URL redes / fanpage (ej. facebook.com/...)"
+                      value={newCase.fanpage_url}
+                      onChange={(e) => setNewCase({ ...newCase, fanpage_url: e.target.value })}
+                      style={{
+                        width: "100%",
+                        padding: 10,
+                        margin: "6px 0",
+                        borderRadius: 6,
+                        border: "1px solid #ddd",
+                      }}
+                    />
+                    <input
+                      placeholder="URL de imagen (opcional si subes archivo)"
+                      value={newCase.image_url}
+                      onChange={(e) => setNewCase({ ...newCase, image_url: e.target.value })}
+                      style={{
+                        width: "100%",
+                        padding: 10,
+                        margin: "6px 0",
+                        borderRadius: 6,
+                        border: "1px solid #ddd",
+                      }}
+                    />
+                    <div style={{ margin: "8px 0" }}>
+                      <label
+                        style={{
+                          display: "inline-flex",
+                          alignItems: "center",
+                          gap: 6,
+                          fontSize: 12,
+                          fontWeight: 600,
+                          color: "#333",
+                        }}
+                      >
+                        <ImagePlus size={15} /> Subir imagen del proyecto (opcional)
+                      </label>
+                      <input
+                        key={newCaseImageFile ? newCaseImageFile.name : "empty-case-img"}
+                        type="file"
+                        accept="image/*"
+                        onChange={(e) => setNewCaseImageFile(e.target.files?.[0] ?? null)}
+                        style={{ display: "block", marginTop: 4 }}
+                      />
+                    </div>
+                    <div style={{ display: "flex", gap: 8, marginTop: 8, alignItems: "center" }}>
+                      <button className="primary" type="submit" disabled={savingCase}>
+                        {savingCase
+                          ? "Guardando..."
+                          : editingCaseId
+                          ? "Guardar cambios"
+                          : "Agregar al portafolio"}{" "}
+                        <Plus size={16} />
+                      </button>
+                      {editingCaseId && (
+                        <button
+                          type="button"
+                          className="text-button"
+                          onClick={handleResetCaseForm}
+                        >
+                          Cancelar
+                        </button>
+                      )}
+                    </div>
                   </form>
 
                   <div className="case-card" style={{ padding: 18, gridColumn: "span 2" }}>
                     <h3>Portafolio actual</h3>
-                    {cases.map((c) => (
-                      <div
-                        key={c.id}
-                        style={{
-                          display: "flex",
-                          justifyContent: "space-between",
-                          alignItems: "center",
-                          padding: "8px 0",
-                          borderBottom: "1px solid #eee",
-                        }}
-                      >
-                        <span>
-                          <strong>{c.name}</strong> ({c.category}){" "}
-                          {c.result ? `· ${c.result}` : ""}
-                        </span>
-                        {!c.id.startsWith("demo-") && (
-                          <button
-                            type="button"
-                            onClick={() => handleDeleteCase(c.id)}
-                            aria-label={`Eliminar ${c.name}`}
-                            style={{ background: "none", border: "0", color: "#d95114" }}
-                          >
-                            <Trash2 size={16} />
-                          </button>
-                        )}
-                      </div>
-                    ))}
+                    {cases.length === 0 ? (
+                      <p style={{ fontSize: 13, color: "#666" }}>
+                        Aún no hay casos reales guardados en Supabase. Agrega el primero en el formulario.
+                      </p>
+                    ) : (
+                      cases.map((c) => (
+                        <div
+                          key={c.id}
+                          style={{
+                            display: "flex",
+                            justifyContent: "space-between",
+                            alignItems: "center",
+                            padding: "10px 0",
+                            borderBottom: "1px solid #eee",
+                            gap: 10,
+                          }}
+                        >
+                          <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                            {c.image_url && (
+                              <img
+                                src={c.image_url}
+                                alt={c.name}
+                                style={{
+                                  width: 44,
+                                  height: 44,
+                                  objectFit: "cover",
+                                  borderRadius: 6,
+                                }}
+                              />
+                            )}
+                            <div>
+                              <strong>{c.name}</strong> ({c.category}){" "}
+                              {c.result ? `· ${c.result}` : ""}
+                              {(c.website_url || c.fanpage_url) && (
+                                <div style={{ fontSize: 11, color: "#666" }}>
+                                  {c.website_url ? `Web: ${c.website_url}` : ""}
+                                  {c.website_url && c.fanpage_url ? " · " : ""}
+                                  {c.fanpage_url ? `Redes: ${c.fanpage_url}` : ""}
+                                </div>
+                              )}
+                            </div>
+                          </div>
+                          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                            <button
+                              type="button"
+                              className="text-button"
+                              onClick={() => handleStartEditCase(c)}
+                            >
+                              Editar
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteCase(c.id)}
+                              aria-label={`Eliminar ${c.name}`}
+                              style={{
+                                background: "none",
+                                border: "0",
+                                color: "#d95114",
+                                cursor: "pointer",
+                              }}
+                            >
+                              <Trash2 size={16} />
+                            </button>
+                          </div>
+                        </div>
+                      ))
+                    )}
                   </div>
                 </div>
               )}
@@ -4020,7 +4213,7 @@ export default function NexusApp() {
 
               {page === "Portafolio" && (
                 <div className="case-grid">
-                  {cases.map((c) => (
+                  {publicCases.map((c) => (
                     <article className="case-card" key={c.id}>
                       <div className="case-image">
                         <img
@@ -4036,6 +4229,18 @@ export default function NexusApp() {
                           {c.result && <span>{c.result}</span>}
                         </div>
                         <p>{c.quote ? `“${c.quote}”` : ""}</p>
+                        <div className="case-links">
+                          {c.website_url && (
+                            <a href={c.website_url} target="_blank" rel="noreferrer">
+                              <Globe size={15} /> Ver sitio web <ArrowUpRight size={14} />
+                            </a>
+                          )}
+                          {c.fanpage_url && (
+                            <a href={c.fanpage_url} target="_blank" rel="noreferrer">
+                              <MessageCircle size={15} /> Ver fanpage <ArrowUpRight size={14} />
+                            </a>
+                          )}
+                        </div>
                       </div>
                     </article>
                   ))}
