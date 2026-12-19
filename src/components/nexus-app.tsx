@@ -1833,4 +1833,1307 @@ export default function NexusApp() {
                       >
                         {companies.map((co) => (
                           <option key={co.id} value={co.id}>
-                            {co.name
+                            {co.name}
+                          </option>
+                        ))}
+                      </select>
+                      <input
+                        placeholder="Título de la pieza"
+                        value={newPub.title}
+                        onChange={(e) => setNewPub({ ...newPub, title: e.target.value })}
+                        style={{
+                          width: "100%",
+                          padding: 10,
+                          margin: "6px 0",
+                          borderRadius: 6,
+                          border: "1px solid #ddd",
+                        }}
+                      />
+                      <textarea
+                        placeholder="Copy o descripción"
+                        value={newPub.copy}
+                        onChange={(e) => setNewPub({ ...newPub, copy: e.target.value })}
+                        style={{
+                          width: "100%",
+                          padding: 10,
+                          margin: "6px 0",
+                          borderRadius: 6,
+                          border: "1px solid #ddd",
+                        }}
+                      />
+                      <input
+                        placeholder="URL de YouTube (No listado) o imagen"
+                        value={newPub.media_url}
+                        onChange={(e) => setNewPub({ ...newPub, media_url: e.target.value })}
+                        style={{
+                          width: "100%",
+                          padding: 10,
+                          margin: "6px 0",
+                          borderRadius: 6,
+                          border: "1px solid #ddd",
+                        }}
+                      />
+                      <button className="primary" type="submit" style={{ marginTop: 8 }}>
+                        Publicar en parrilla <Plus size={16} />
+                      </button>
+                    </form>
+                  </div>
+                </>
+              )}
+
+              {page === "Mis publicaciones" && (
+                <div className="case-card" style={{ padding: 18 }}>
+                  <h3>Publicaciones creadas</h3>
+                  {publications.length === 0 ? (
+                    <p>No hay publicaciones registradas.</p>
+                  ) : (
+                    publications.map((pub) => (
+                      <div
+                        key={pub.id}
+                        style={{
+                          padding: "10px 0",
+                          borderBottom: "1px solid #eee",
+                          display: "flex",
+                          justifyContent: "space-between",
+                          alignItems: "center",
+                          gap: 12,
+                        }}
+                      >
+                        <div>
+                          <strong>{pub.title}</strong>
+                          <div style={{ fontSize: 12, opacity: 0.75 }}>Estado: {pub.status}</div>
+                          {((pub as any).client_comment ||
+                            (pub as any).feedback ||
+                            (pub as any).notes ||
+                            (pub as any).review_note) && (
+                            <div
+                              style={{
+                                marginTop: 6,
+                                padding: "6px 10px",
+                                borderRadius: 6,
+                                background: "#fff7ed",
+                                border: "1px solid #fed7aa",
+                                fontSize: 12,
+                                color: "#9a3412",
+                              }}
+                            >
+                              <strong>Comentario del cliente:</strong>{" "}
+                              {(pub as any).client_comment ||
+                                (pub as any).feedback ||
+                                (pub as any).notes ||
+                                (pub as any).review_note}
+                            </div>
+                          )}
+                          <div
+                            style={{
+                              marginTop: 8,
+                              display: "flex",
+                              gap: 6,
+                              alignItems: "center",
+                            }}
+                          >
+                            <input
+                              type="text"
+                              placeholder="Escribe una nota para el cliente..."
+                              value={adminDrafts[pub.id] ?? (pub as any).admin_comment ?? ""}
+                              onChange={(e) =>
+                                setAdminDrafts((prev) => ({ ...prev, [pub.id]: e.target.value }))
+                              }
+                              style={{
+                                flex: 1,
+                                minWidth: 220,
+                                fontSize: 12,
+                                padding: "5px 8px",
+                                borderRadius: 6,
+                                border: "1px solid #d1d5db",
+                              }}
+                            />
+                            <button
+                              type="button"
+                              onClick={() => handleSaveAdminComment(pub.id)}
+                              style={{
+                                fontSize: 11,
+                                padding: "5px 10px",
+                                borderRadius: 6,
+                                border: "1px solid #fdba74",
+                                background: "#fff7ed",
+                                color: "#c2410c",
+                                cursor: "pointer",
+                              }}
+                            >
+                              Guardar nota
+                            </button>
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => handleDeletePub(pub.id)}
+                          style={{
+                            fontSize: 11,
+                            padding: "4px 8px",
+                            borderRadius: 6,
+                            border: "1px solid #fecaca",
+                            background: "#fef2f2",
+                            color: "#b91c1c",
+                            cursor: "pointer",
+                          }}
+                        >
+                          Eliminar
+                        </button>
+                      </div>
+                    ))
+                  )}
+                </div>
+              )}
+
+              {page === "Mis proyectos" && (
+                <div className="case-card" style={{ padding: 18 }}>
+                  <h3>Proyectos y etapas</h3>
+                  {projects.length === 0 ? (
+                    <p>No hay proyectos registrados.</p>
+                  ) : (
+                    projects.map((pr) => (
+                      <div
+                        key={pr.id}
+                        style={{ padding: "10px 0", borderBottom: "1px solid #eee" }}
+                      >
+                        <strong>{pr.title}</strong>
+                        <div style={{ fontSize: 12, color: "#666" }}>
+                          {stages[(pr.stage || 1) - 1]}
+                        </div>
+                        <div style={{ display: "flex", gap: 12, alignItems: "center", marginTop: 6 }}>
+                          <button
+                            type="button"
+                            className="text-button"
+                            onClick={() => setSelectedProject(pr)}
+                          >
+                            Abrir proyecto
+                          </button>
+                          {pr.stage < 4 && (
+                            <button
+                              type="button"
+                              className="text-button"
+                              onClick={() => handleAdvanceStage(pr)}
+                            >
+                              Avanzar etapa <ArrowRight size={14} />
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    ))
+                  )}
+
+                  {selectedProject && (
+                    <div className="case-card" style={{ padding: 18, marginTop: 18 }}>
+                      <div
+                        style={{
+                          display: "flex",
+                          justifyContent: "space-between",
+                          alignItems: "center",
+                        }}
+                      >
+                        <h3>{selectedProject.title}</h3>
+                        <button
+                          type="button"
+                          className="text-button"
+                          onClick={() => setSelectedProject(null)}
+                        >
+                          Cerrar
+                        </button>
+                      </div>
+
+                      <div style={{ marginTop: 12 }}>
+                        <div style={{ fontSize: 13, color: "#666", marginBottom: 8 }}>
+                          Etapa actual:{" "}
+                          <strong>{stages[(selectedProject.stage || 1) - 1]}</strong>
+                        </div>
+                        <div style={{ display: "flex", gap: 6 }}>
+                          {[1, 2, 3, 4].map((step) => {
+                            const current = selectedProject.stage || 1;
+                            const active = step <= current;
+                            return (
+                              <button
+                                key={step}
+                                type="button"
+                                onClick={() => handleSetProjectStage(selectedProject, step)}
+                                style={{
+                                  flex: 1,
+                                  height: 10,
+                                  borderRadius: 999,
+                                  border: "none",
+                                  cursor: "pointer",
+                                  background: active ? "#ff5a1f" : "#e5e7eb",
+                                }}
+                                title={stages[step - 1]}
+                              />
+                            );
+                          })}
+                        </div>
+                        <div style={{ display: "flex", gap: 8, marginTop: 12, flexWrap: "wrap" }}>
+                          {(selectedProject.stage || 1) > 1 && (
+                            <button
+                              type="button"
+                              className="text-button"
+                              onClick={() =>
+                                handleSetProjectStage(
+                                  selectedProject,
+                                  (selectedProject.stage || 1) - 1
+                                )
+                              }
+                            >
+                              Retroceder etapa
+                            </button>
+                          )}
+                          {(selectedProject.stage || 1) < 4 && (
+                            <button
+                              type="button"
+                              className="primary"
+                              onClick={() =>
+                                handleSetProjectStage(
+                                  selectedProject,
+                                  (selectedProject.stage || 1) + 1
+                                )
+                              }
+                            >
+                              Avanzar etapa <ArrowRight size={14} />
+                            </button>
+                          )}
+                        </div>
+                      </div>
+
+                      <form
+                        onSubmit={handleSaveProjectDetails}
+                        style={{ marginTop: 16, display: "grid", gap: 10 }}
+                      >
+                        <input
+                          type="text"
+                          value={editProjectTitle}
+                          onChange={(e) => setEditProjectTitle(e.target.value)}
+                          placeholder="Título del proyecto"
+                          required
+                        />
+                        <textarea
+                          value={editProjectDescription}
+                          onChange={(e) => setEditProjectDescription(e.target.value)}
+                          placeholder="Descripción o resumen del proyecto"
+                          rows={3}
+                        />
+                        <input
+                          type="date"
+                          value={editProjectDueDate}
+                          onChange={(e) => setEditProjectDueDate(e.target.value)}
+                        />
+                        <input
+                          type="email"
+                          placeholder="Correo del cliente (ej. cliente@correo.com)"
+                          value={editProjectClientEmail}
+                          onChange={(e) => setEditProjectClientEmail(e.target.value)}
+                        />
+                        <div
+                          style={{
+                            display: "flex",
+                            justifyContent: "space-between",
+                            alignItems: "center",
+                            gap: 8,
+                          }}
+                        >
+                          <button type="submit" className="primary" disabled={isSavingProject}>
+                            {isSavingProject ? "Guardando..." : "Guardar cambios"}
+                          </button>
+                          <button
+                            type="button"
+                            className="text-button"
+                            style={{ color: "#dc2626" }}
+                            onClick={() => handleDeleteProject(selectedProject.id)}
+                          >
+                            Eliminar proyecto
+                          </button>
+                        </div>
+                      </form>
+
+                      <div style={{ marginTop: 20, borderTop: "1px solid #eee", paddingTop: 14 }}>
+                        <h4 style={{ marginBottom: 8 }}>Entregables / Checklist</h4>
+                        <form
+                          onSubmit={handleAddChecklistItem}
+                          style={{ display: "flex", gap: 6, marginBottom: 10 }}
+                        >
+                          <input
+                            type="text"
+                            value={newTaskTitle}
+                            onChange={(e) => setNewTaskTitle(e.target.value)}
+                            placeholder="Nueva tarea (ej. Aprobar artes)"
+                            style={{ flex: 1 }}
+                          />
+                          <button type="submit" className="text-button">
+                            Agregar
+                          </button>
+                        </form>
+                        {(selectedProject.checklist || []).length === 0 ? (
+                          <p style={{ fontSize: 12, color: "#666" }}>
+                            Aún no hay entregables agregados.
+                          </p>
+                        ) : (
+                          <div style={{ display: "grid", gap: 6 }}>
+                            {(selectedProject.checklist || []).map((task: any) => (
+                              <label
+                                key={task.id}
+                                style={{
+                                  display: "flex",
+                                  alignItems: "center",
+                                  gap: 8,
+                                  fontSize: 13,
+                                  cursor: "pointer",
+                                  textDecoration: task.done ? "line-through" : "none",
+                                  color: task.done ? "#888" : "inherit",
+                                }}
+                              >
+                                <input
+                                  type="checkbox"
+                                  checked={!!task.done}
+                                  onChange={() => handleToggleChecklistItem(task.id)}
+                                />
+                                {task.title}
+                              </label>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+
+                      <div style={{ marginTop: 20, borderTop: "1px solid #eee", paddingTop: 14 }}>
+                        <h4 style={{ marginBottom: 8 }}>
+                          Bitácora de avances (visible para el cliente)
+                        </h4>
+                        <form
+                          onSubmit={handleAddProgressLog}
+                          style={{ display: "flex", gap: 6, marginBottom: 10 }}
+                        >
+                          <input
+                            type="text"
+                            value={newLogNote}
+                            onChange={(e) => setNewLogNote(e.target.value)}
+                            placeholder="Escribe un avance..."
+                            style={{ flex: 1 }}
+                          />
+                          <button type="submit" className="primary">
+                            Publicar
+                          </button>
+                        </form>
+                        {(selectedProject.progress_log || []).length === 0 ? (
+                          <p style={{ fontSize: 12, color: "#666" }}>Sin novedades todavía.</p>
+                        ) : (
+                          <div style={{ display: "grid", gap: 8 }}>
+                            {(selectedProject.progress_log || []).map((entry: any) => (
+                              <div
+                                key={entry.id}
+                                style={{
+                                  background: "#f9fafb",
+                                  borderRadius: 8,
+                                  padding: "8px 10px",
+                                  fontSize: 12,
+                                }}
+                              >
+                                <div style={{ color: "#666", fontSize: 11 }}>{entry.date}</div>
+                                <div>{entry.text}</div>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {page === "Mis resultados" && (
+                <div className="case-grid">
+                  <div className="case-card" style={{ padding: 18 }}>
+                    <strong>Empresas activas</strong>
+                    <div style={{ fontSize: 28, fontWeight: 800, marginTop: 6 }}>
+                      {companies.length}
+                    </div>
+                  </div>
+                  <div className="case-card" style={{ padding: 18 }}>
+                    <strong>Publicaciones aprobadas</strong>
+                    <div style={{ fontSize: 28, fontWeight: 800, marginTop: 6 }}>
+                      {publications.filter((p) => p.status === "Aprobado").length}
+                    </div>
+                  </div>
+                  <div className="case-card" style={{ padding: 18 }}>
+                    <strong>Cambios solicitados</strong>
+                    <div style={{ fontSize: 28, fontWeight: 800, marginTop: 6 }}>
+                      {publications.filter((p) => p.status === "Cambios solicitados").length}
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {page === "Portafolio" && (
+                <div className="case-grid">
+                  <form className="case-card" style={{ padding: 18 }} onSubmit={handleCreateCase}>
+                    <h3>Agregar caso al portafolio</h3>
+                    <input
+                      placeholder="Nombre del cliente/caso"
+                      value={newCase.name}
+                      onChange={(e) => setNewCase({ ...newCase, name: e.target.value })}
+                      style={{
+                        width: "100%",
+                        padding: 10,
+                        margin: "6px 0",
+                        borderRadius: 6,
+                        border: "1px solid #ddd",
+                      }}
+                    />
+                    <select
+                      value={newCase.category}
+                      onChange={(e) => setNewCase({ ...newCase, category: e.target.value })}
+                      style={{
+                        width: "100%",
+                        padding: 10,
+                        margin: "6px 0",
+                        borderRadius: 6,
+                        border: "1px solid #ddd",
+                      }}
+                    >
+                      <option value="Sitios Web">Sitios Web</option>
+                      <option value="Fanpages">Fanpages</option>
+                      <option value="Redes">Redes</option>
+                    </select>
+                    <input
+                      placeholder="Resultado (ej. +140% ventas)"
+                      value={newCase.result}
+                      onChange={(e) => setNewCase({ ...newCase, result: e.target.value })}
+                      style={{
+                        width: "100%",
+                        padding: 10,
+                        margin: "6px 0",
+                        borderRadius: 6,
+                        border: "1px solid #ddd",
+                      }}
+                    />
+                    <input
+                      placeholder="Testimonio"
+                      value={newCase.quote}
+                      onChange={(e) => setNewCase({ ...newCase, quote: e.target.value })}
+                      style={{
+                        width: "100%",
+                        padding: 10,
+                        margin: "6px 0",
+                        borderRadius: 6,
+                        border: "1px solid #ddd",
+                      }}
+                    />
+                    <button className="primary" type="submit" style={{ marginTop: 8 }}>
+                      Agregar al portafolio <Plus size={16} />
+                    </button>
+                  </form>
+
+                  <div className="case-card" style={{ padding: 18, gridColumn: "span 2" }}>
+                    <h3>Portafolio actual</h3>
+                    {cases.map((c) => (
+                      <div
+                        key={c.id}
+                        style={{
+                          display: "flex",
+                          justifyContent: "space-between",
+                          alignItems: "center",
+                          padding: "8px 0",
+                          borderBottom: "1px solid #eee",
+                        }}
+                      >
+                        <span>
+                          <strong>{c.name}</strong> ({c.category}){" "}
+                          {c.result ? `· ${c.result}` : ""}
+                        </span>
+                        {!c.id.startsWith("demo-") && (
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteCase(c.id)}
+                            aria-label={`Eliminar ${c.name}`}
+                            style={{ background: "none", border: "0", color: "#d95114" }}
+                          >
+                            <Trash2 size={16} />
+                          </button>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {page === "Documentos" && (
+                <section>
+                  <h1>Documentos</h1>
+                  <p>Repositorio compartido de contratos, cotizaciones aprobadas y briefs en PDF.</p>
+                  <form
+                    className="case-card"
+                    style={{ padding: 18, marginBottom: 20, maxWidth: 620 }}
+                    onSubmit={handleUploadDocument}
+                  >
+                    <h3>Subir documento PDF</h3>
+                    <select
+                      value={docCompanyId}
+                      onChange={(e) => setDocCompanyId(e.target.value)}
+                      style={{
+                        width: "100%",
+                        padding: 10,
+                        margin: "8px 0",
+                        borderRadius: 6,
+                        border: "1px solid #ddd",
+                      }}
+                    >
+                      {companies.map((co) => (
+                        <option key={co.id} value={co.id}>
+                          {co.name}
+                        </option>
+                      ))}
+                    </select>
+                    <input
+                      placeholder="Título (ej. Contrato 2026 o Brief inicial)"
+                      value={docTitle}
+                      onChange={(e) => setDocTitle(e.target.value)}
+                      style={{
+                        width: "100%",
+                        padding: 10,
+                        margin: "6px 0",
+                        borderRadius: 6,
+                        border: "1px solid #ddd",
+                      }}
+                    />
+                    <input
+                      key={docFile ? docFile.name : "empty-pdf"}
+                      type="file"
+                      accept="application/pdf,.pdf"
+                      onChange={(e) => setDocFile(e.target.files?.[0] ?? null)}
+                      style={{ width: "100%", margin: "8px 0" }}
+                    />
+                    <button className="primary" type="submit" disabled={uploadingDoc}>
+                      {uploadingDoc ? "Subiendo PDF..." : "Subir PDF"} <Plus size={16} />
+                    </button>
+                  </form>
+                  {renderDocumentsListCard()}
+                </section>
+              )}
+
+              {page === "Mentes Nexus" && (
+                <section>
+                  <h1>Mentes Nexus</h1>
+                  <p>Noticias, tendencias, datos curiosos y análisis del mundo del marketing.</p>
+                  <div className="case-grid">
+                    <article className="case-card" style={{ padding: 18 }}>
+                      <span className="badge">Dato curioso</span>
+                      <h3 style={{ marginTop: 8 }}>El gancho de los primeros 2 segundos</h3>
+                      <p>
+                        Los videos cortos que cambian de plano o encuadre al inicio retienen más
+                        audiencia orgánica.
+                      </p>
+                    </article>
+                    <article className="case-card" style={{ padding: 18 }}>
+                      <span className="badge">Tendencia</span>
+                      <h3 style={{ marginTop: 8 }}>Búsqueda social antes que buscadores</h3>
+                      <p>
+                        Cada vez más usuarios validan marcas y reseñas directamente en TikTok, Instagram y
+                        YouTube.
+                      </p>
+                    </article>
+                  </div>
+                </section>
+              )}
+
+              {page === "Facturación" && (
+                <div className="case-grid">
+                  <form className="case-card" style={{ padding: 18 }} onSubmit={handleCreateBilling}>
+                    <h3>Registrar cobro / plan</h3>
+                    <select
+                      value={newBilling.company_id}
+                      onChange={(e) => setNewBilling({ ...newBilling, company_id: e.target.value })}
+                      style={{
+                        width: "100%",
+                        padding: 10,
+                        margin: "6px 0",
+                        borderRadius: 6,
+                        border: "1px solid #ddd",
+                      }}
+                    >
+                      {companies.map((co) => (
+                        <option key={co.id} value={co.id}>
+                          {co.name}
+                        </option>
+                      ))}
+                    </select>
+                    <input
+                      required
+                      placeholder="Plan (ej. Plan Crecimiento Mensual)"
+                      value={newBilling.plan_name}
+                      onChange={(e) => setNewBilling({ ...newBilling, plan_name: e.target.value })}
+                      style={{
+                        width: "100%",
+                        padding: 10,
+                        margin: "6px 0",
+                        borderRadius: 6,
+                        border: "1px solid #ddd",
+                      }}
+                    />
+                    <input
+                      required
+                      type="number"
+                      placeholder="Valor (ej. 1500000)"
+                      value={newBilling.amount}
+                      onChange={(e) => setNewBilling({ ...newBilling, amount: e.target.value })}
+                      style={{
+                        width: "100%",
+                        padding: 10,
+                        margin: "6px 0",
+                        borderRadius: 6,
+                        border: "1px solid #ddd",
+                      }}
+                    />
+                    <input
+                      required
+                      type="date"
+                      value={newBilling.due_date}
+                      onChange={(e) => setNewBilling({ ...newBilling, due_date: e.target.value })}
+                      style={{
+                        width: "100%",
+                        padding: 10,
+                        margin: "6px 0",
+                        borderRadius: 6,
+                        border: "1px solid #ddd",
+                      }}
+                    />
+                    <select
+                      value={newBilling.status}
+                      onChange={(e) =>
+                        setNewBilling({
+                          ...newBilling,
+                          status: e.target.value as BillingItem["status"],
+                        })
+                      }
+                      style={{
+                        width: "100%",
+                        padding: 10,
+                        margin: "6px 0",
+                        borderRadius: 6,
+                        border: "1px solid #ddd",
+                      }}
+                    >
+                      <option value="pendiente">Pendiente</option>
+                      <option value="al_dia">Al día</option>
+                      <option value="vencido">Vencido</option>
+                    </select>
+                    <input
+                      placeholder="Link de pago (opcional)"
+                      value={newBilling.payment_link}
+                      onChange={(e) => setNewBilling({ ...newBilling, payment_link: e.target.value })}
+                      style={{
+                        width: "100%",
+                        padding: 10,
+                        margin: "6px 0",
+                        borderRadius: 6,
+                        border: "1px solid #ddd",
+                      }}
+                    />
+                    <button className="primary" type="submit" style={{ marginTop: 8 }}>
+                      Guardar cobro <Plus size={16} />
+                    </button>
+                  </form>
+
+                  <div className="case-card" style={{ padding: 18, gridColumn: "span 2" }}>
+                    <h3>Estado de facturación por cliente</h3>
+                    {billingItems.length === 0 ? (
+                      <p style={{ fontSize: 13 }}>Aún no hay registros de facturación.</p>
+                    ) : (
+                      billingItems.map((item) => {
+                        const badge = formatBillingStatus(item.status);
+                        return (
+                          <div
+                            key={item.id}
+                            style={{
+                              display: "flex",
+                              justifyContent: "space-between",
+                              alignItems: "center",
+                              flexWrap: "wrap",
+                              gap: 12,
+                              padding: "12px 0",
+                              borderBottom: "1px solid #eee",
+                            }}
+                          >
+                            <div>
+                              <strong>{companyNameMap[item.company_id] || "Cliente"}</strong> ·{" "}
+                              {item.plan_name}
+                              <div style={{ fontSize: 12, color: "#666", marginTop: 2 }}>
+                                Valor:{" "}
+                                <strong>${Number(item.amount).toLocaleString()}</strong> · Vence:{" "}
+                                {item.due_date}
+                              </div>
+                            </div>
+                            <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                              <span
+                                style={{
+                                  fontSize: 12,
+                                  fontWeight: 700,
+                                  color: badge.color,
+                                  background: badge.bg,
+                                  padding: "4px 10px",
+                                  borderRadius: 999,
+                                }}
+                              >
+                                {badge.label}
+                              </span>
+                              {item.status !== "al_dia" && (
+                                <>
+                                  <a
+                                    href={buildWhatsAppReminderUrl(
+                                      item,
+                                      companyNameMap[item.company_id] || "Cliente",
+                                      companyWhatsappMap[item.company_id]
+                                    )}
+                                    target="_blank"
+                                    rel="noreferrer"
+                                    className="primary"
+                                    style={{
+                                      display: "inline-flex",
+                                      textDecoration: "none",
+                                      padding: "6px 12px",
+                                      fontSize: 12,
+                                    }}
+                                  >
+                                    WhatsApp <MessageCircle size={14} />
+                                  </a>
+                                  <button
+                                    type="button"
+                                    className="text-button"
+                                    onClick={() => handleMarkBillingPaid(item.id)}
+                                  >
+                                    Marcar pagado
+                                  </button>
+                                </>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {page === "Citas" && (
+                <div className="case-card" style={{ padding: 18 }}>
+                  <h3>Citas agendadas</h3>
+                  {appointments.length === 0 ? (
+                    <p style={{ fontSize: 13 }}>Aún no hay citas agendadas.</p>
+                  ) : (
+                    appointments.map((ap) => (
+                      <div
+                        key={ap.id}
+                        style={{
+                          display: "flex",
+                          justifyContent: "space-between",
+                          alignItems: "center",
+                          gap: 12,
+                          padding: "12px 0",
+                          borderBottom: "1px solid #eee",
+                          fontSize: 13,
+                        }}
+                      >
+                        <div>
+                          <strong>{ap.name}</strong> · {ap.phone}
+                          <div style={{ fontSize: 12, color: "#666" }}>
+                            {new Date(ap.scheduled_at).toLocaleString("es-CO")}
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteAppointment(ap.id)}
+                          aria-label={`Eliminar cita de ${ap.name}`}
+                          style={{ background: "none", border: 0, color: "#b91c1c", cursor: "pointer" }}
+                        >
+                          <Trash2 size={16} />
+                        </button>
+                      </div>
+                    ))
+                  )}
+                </div>
+              )}
+            </section>
+          ) : role === "Vista Cliente" ? (
+            <section className="placeholder">
+              <div className="eyebrow">
+                <span></span> PORTAL DE CLIENTE NEXUS
+              </div>
+              <h1>{page === "Inicio" ? "Hola, bienvenido a tu espacio." : page}</h1>
+              <p>
+                Revisa tus publicaciones, el avance de tus proyectos, tu facturación o solicita un nuevo
+                trabajo.
+              </p>
+
+              {page === "Inicio" && (
+                <>
+                  <div className="case-grid" style={{ marginBottom: 20 }}>
+                    <div className="case-card" style={{ padding: 18 }}>
+                      <strong>Proyectos Activos</strong>
+                      <div style={{ fontSize: 28, fontWeight: 800, marginTop: 6 }}>
+                        {projects.length}
+                      </div>
+                    </div>
+                    <div className="case-card" style={{ padding: 18 }}>
+                      <strong>Publicaciones por Revisar</strong>
+                      <div style={{ fontSize: 28, fontWeight: 800, marginTop: 6 }}>
+                        {publications.filter((p) => p.status === "Pendiente").length}
+                      </div>
+                    </div>
+                    <div className="case-card" style={{ padding: 18 }}>
+                      <strong>Documentos PDF</strong>
+                      <div style={{ fontSize: 28, fontWeight: 800, marginTop: 6 }}>
+                        {documents.length}
+                      </div>
+                    </div>
+                  </div>
+                  <div className="case-grid">
+                    {renderClientProjectsCard()}
+                    {renderClientPublicationsCard()}
+                  </div>
+                </>
+              )}
+
+              {page === "Mis publicaciones" && renderClientPublicationsCard()}
+
+              {page === "Mis proyectos" && renderClientProjectsCard()}
+
+              {page === "Mis resultados" && (
+                <div className="case-grid">
+                  <div className="case-card" style={{ padding: 18 }}>
+                    <strong>Publicaciones aprobadas</strong>
+                    <div style={{ fontSize: 28, fontWeight: 800, marginTop: 6 }}>
+                      {publications.filter((p) => p.status === "Aprobado").length}
+                    </div>
+                  </div>
+                  <div className="case-card" style={{ padding: 18 }}>
+                    <strong>Cambios solicitados</strong>
+                    <div style={{ fontSize: 28, fontWeight: 800, marginTop: 6 }}>
+                      {publications.filter((p) => p.status === "Cambios solicitados").length}
+                    </div>
+                  </div>
+                  <div className="case-card" style={{ padding: 18 }}>
+                    <strong>Proyectos en curso</strong>
+                    <div style={{ fontSize: 28, fontWeight: 800, marginTop: 6 }}>
+                      {projects.filter((p) => (p.stage || 1) < 4).length}
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {page === "Portafolio" && (
+                <div className="case-grid">
+                  {cases.map((c) => (
+                    <article className="case-card" key={c.id}>
+                      <div className="case-image">
+                        <img
+                          src={c.image_url || fallbackCases[0].image_url!}
+                          alt={`Proyecto ${c.name}`}
+                          crossOrigin="anonymous"
+                        />
+                        <span>{c.category}</span>
+                      </div>
+                      <div className="case-body">
+                        <div className="case-heading">
+                          <h3>{c.name}</h3>
+                          {c.result && <span>{c.result}</span>}
+                        </div>
+                        <p>{c.quote ? `“${c.quote}”` : ""}</p>
+                      </div>
+                    </article>
+                  ))}
+                </div>
+              )}
+
+              {page === "Documentos" && renderDocumentsListCard()}
+
+              {page === "Mentes Nexus" && (
+                <div className="case-grid">
+                  <article className="case-card" style={{ padding: 18 }}>
+                    <span className="badge">Dato curioso</span>
+                    <h3 style={{ marginTop: 8 }}>El gancho de los primeros 2 segundos</h3>
+                    <p>
+                      Los videos cortos que cambian de plano o encuadre al inicio retienen más audiencia
+                      orgánica.
+                    </p>
+                  </article>
+                  <article className="case-card" style={{ padding: 18 }}>
+                    <span className="badge">Tendencia</span>
+                    <h3 style={{ marginTop: 8 }}>Búsqueda social antes que buscadores</h3>
+                    <p>
+                      Cada vez más usuarios validan marcas y reseñas directamente en TikTok, Instagram y
+                      YouTube.
+                    </p>
+                  </article>
+                </div>
+              )}
+
+              {page === "Pedir nuevo trabajo" && (
+                <form
+                  className="case-card"
+                  style={{ padding: 20, maxWidth: 540 }}
+                  onSubmit={handleClientRequest}
+                >
+                  <h3>Solicitar nuevo trabajo</h3>
+                  <input
+                    required
+                    placeholder="Ej. Landing page de campaña"
+                    value={reqTitle}
+                    onChange={(e) => setReqTitle(e.target.value)}
+                    style={{
+                      width: "100%",
+                      padding: 10,
+                      margin: "8px 0",
+                      borderRadius: 6,
+                      border: "1px solid #ddd",
+                    }}
+                  />
+                  <textarea
+                    placeholder="Objetivos, referencias o detalles"
+                    value={reqDesc}
+                    onChange={(e) => setReqDesc(e.target.value)}
+                    style={{
+                      width: "100%",
+                      padding: 10,
+                      margin: "8px 0",
+                      borderRadius: 6,
+                      border: "1px solid #ddd",
+                    }}
+                  />
+                  <input
+                    type="date"
+                    value={reqDate}
+                    onChange={(e) => setReqDate(e.target.value)}
+                    style={{
+                      width: "100%",
+                      padding: 10,
+                      margin: "8px 0",
+                      borderRadius: 6,
+                      border: "1px solid #ddd",
+                    }}
+                  />
+                  <button className="primary" type="submit" style={{ marginTop: 10 }}>
+                    Enviar solicitud <ArrowRight size={16} />
+                  </button>
+                </form>
+              )}
+
+              {page === "Facturación" && (
+                <div className="case-grid">
+                  {billingItems.length === 0 ? (
+                    <div className="case-card" style={{ padding: 20 }}>
+                      <h3>Estado de cuenta</h3>
+                      <p>No tienes cobros o mensualidades registradas por el momento.</p>
+                    </div>
+                  ) : (
+                    billingItems.map((item) => {
+                      const badge = formatBillingStatus(item.status);
+                      return (
+                        <div key={item.id} className="case-card" style={{ padding: 20 }}>
+                          <div
+                            style={{
+                              display: "flex",
+                              justifyContent: "space-between",
+                              alignItems: "center",
+                              gap: 8,
+                            }}
+                          >
+                            <h3>{item.plan_name}</h3>
+                            <span
+                              style={{
+                                fontSize: 12,
+                                fontWeight: 700,
+                                color: badge.color,
+                                background: badge.bg,
+                                padding: "4px 10px",
+                                borderRadius: 999,
+                              }}
+                            >
+                              {badge.label}
+                            </span>
+                          </div>
+                          <div style={{ fontSize: 22, fontWeight: 800, margin: "10px 0" }}>
+                            ${Number(item.amount).toLocaleString()}
+                          </div>
+                          <p style={{ fontSize: 13, marginBottom: 14 }}>
+                            Próximo vencimiento: {item.due_date}
+                          </p>
+                          {item.payment_link && item.status !== "al_dia" && (
+                            <a
+                              href={item.payment_link}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="primary"
+                              style={{ display: "inline-flex", textDecoration: "none" }}
+                            >
+                              Pagar ahora <ArrowUpRight size={16} />
+                            </a>
+                          )}
+                        </div>
+                      );
+                    })
+                  )}
+                </div>
+              )}
+            </section>
+          ) : (
+            <section className="placeholder">
+              <div className="eyebrow">
+                <span></span> ESPACIO NEXUS
+              </div>
+              <h1>{page}</h1>
+              <p>
+                Inicia sesión desde “Acceso Clientes / Agencia” para ver tus datos reales o administrar
+                la agencia.
+              </p>
+              <button className="primary" onClick={() => setPage("Portafolio")}>
+                Ir al portafolio <ArrowRight size={17} />
+              </button>
+            </section>
+          )}
+        </main>
+
+        <footer className="footer">
+          <span>
+            NEXUS <b>✳</b> <small>Impulsamos ideas, conectamos el éxito.</small>
+          </span>
+          <span>Hecho para conectar ideas con personas.</span>
+        </footer>
+      </div>
+
+      {login && (
+        <div className="login-overlay">
+          <form className="login-card" onSubmit={handleAuthSubmit}>
+            <button
+              type="button"
+              className="login-close"
+              onClick={() => setLogin(false)}
+              aria-label="Cerrar"
+            >
+              <X size={20} />
+            </button>
+
+            <div style={{ display: "flex", gap: 8, marginBottom: 12 }}>
+              <button
+                type="button"
+                className={authMode === "login" ? "primary" : "text-button"}
+                onClick={() => {
+                  setAuthMode("login");
+                  setAuthError("");
+                  setAuthNotice("");
+                }}
+              >
+                Iniciar sesión
+              </button>
+              <button
+                type="button"
+                className={authMode === "register" ? "primary" : "text-button"}
+                onClick={() => {
+                  setAuthMode("register");
+                  setAuthError("");
+                  setAuthNotice("");
+                }}
+              >
+                Crear cuenta
+              </button>
+            </div>
+
+            <h2>
+              {authMode === "login" ? "Acceso Clientes / Agencia" : "Crear cuenta en NEXUS"}
+            </h2>
+            <p>
+              {authMode === "login"
+                ? "Inicia sesión con tu cuenta de NEXUS."
+                : "Registra tu correo y contraseña para acceder al portal."}
+            </p>
+
+            <label>
+              Correo electrónico
+              <input
+                type="email"
+                autoComplete="email"
+                required
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+              />
+            </label>
+
+            <label>
+              Contraseña
+              <input
+                type="password"
+                autoComplete={authMode === "login" ? "current-password" : "new-password"}
+                minLength={6}
+                required
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+              />
+            </label>
+
+            {authNotice && <p>{authNotice}</p>}
+            {authError && <p role="alert">{authError}</p>}
+
+            <button className="primary" type="submit" disabled={submitting}>
+              {submitting
+                ? "Procesando..."
+                : authMode === "login"
+                ? "Iniciar sesión"
+                : "Crear cuenta"}{" "}
+              <ArrowRight size={16} />
+            </button>
+          </form>
+        </div>
+      )}
+
+      <nav className="mobile-nav">
+        {nav.slice(0, 5).map(({ name, icon: Icon }) => (
+          <button
+            key={name}
+            onClick={() => setPage(name)}
+            className={page === name ? "on" : ""}
+          >
+            <Icon size={19} />
+            <span>{name.replace("Mis ", "")}</span>
+          </button>
+        ))}
+      </nav>
+
+      <button
+        className="chat-fab"
+        aria-label="Abrir asistente"
+        onClick={() => setChat(!chat)}
+      >
+        {chat ? <X /> : <MessageCircle />}
+      </button>
+
+      {chat && (
+        <div className="chat-panel">
+          <div className="chat-head">
+            <div>
+              <Sparkles size={18} />
+              <strong>Asistente NEXUS AI</strong>
+            </div>
+            <button onClick={() => setChat(false)} aria-label="Cerrar">
+              <X size={18} />
+            </button>
+          </div>
+          <div className="chat-body">
+            {chatTab === "menu" && (
+              <>
+                <span className="chat-label">TU ALIADO DIGITAL</span>
+                <h3>¡Hola! ¿En qué podemos ayudarte?</h3>
+                <p>Cotiza un proyecto o agenda una asesoría gratuita.</p>
+                <button type="button" onClick={() => setChatTab("quote")}>
+                  Cotizar un servicio para mi negocio <ArrowRight size={15} />
+                </button>
+                <button type="button" onClick={() => setChatTab("book")}>
+                  Agendar una asesoría gratuita <ArrowRight size={15} />
+                </button>
+              </>
+            )}
+
+            {chatTab === "quote" && (
+              <>
+                <span className="chat-label">COTIZADOR NEXUS</span>
+                <h3>Estimación rápida</h3>
+                <select
+                  value={quoteService}
+                  onChange={(e) => setQuoteService(e.target.value)}
+                  style={{
+                    width: "100%",
+                    padding: 8,
+                    marginBottom: 8,
+                    borderRadius: 6,
+                    border: "1px solid #ddd",
+                  }}
+                >
+                  <option>Sitio Web Corporativo</option>
+                  <option>Gestión Mensual de Redes + Fanpages</option>
+                  <option>Campaña Integral + Landing</option>
+                </select>
+                <select
+                  value={quoteTier}
+                  onChange={(e) => setQuoteTier(e.target.value)}
+                  style={{
+                    width: "100%",
+                    padding: 8,
+                    marginBottom: 8,
+                    borderRadius: 6,
+                    border: "1px solid #ddd",
+                  }}
+                >
+                  <option>Esencial</option>
+                  <option>Crecimiento</option>
+                  <option>Escala</option>
+                </select>
+                <p>
+                  Estimado referencial: <strong>${estimatePrice()} USD</strong>
+                </p>
+                <button type="button" onClick={() => setChatTab("book")}>
+                  Reservar asesoría para cotizar a detalle <ArrowRight size={15} />
+                </button>
+                <button type="button" onClick={() => setChatTab("menu")}>
+                  Volver al menú
+                </button>
+              </>
+            )}
+
+            {chatTab === "book" && (
+              <form onSubmit={handleBookAppointment}>
+                <span className="chat-label">AGENDAR ASESORÍA</span>
+                <h3>Reserva tu espacio</h3>
+                <input
+                  required
+                  placeholder="Tu nombre"
+                  value={apptName}
+                  onChange={(e) => setApptName(e.target.value)}
+                  style={{
+                    width: "100%",
+                    padding: 8,
+                    marginBottom: 8,
+                    borderRadius: 6,
+                    border: "1px solid #ddd",
+                  }}
+                />
+                <input
+                  required
+                  placeholder="Teléfono o WhatsApp"
+                  value={apptPhone}
+                  onChange={(e) => setApptPhone(e.target.value)}
+                  style={{
+                    width: "100%",
+                    padding: 8,
+                    marginBottom: 8,
+                    borderRadius: 6,
+                    border: "1px solid #ddd",
+                  }}
+                />
+                <input
+                  required
+                  type="datetime-local"
+                  value={apptDate}
+                  onChange={(e) => setApptDate(e.target.value)}
+                  style={{
+                    width: "100%",
+                    padding: 8,
+                    marginBottom: 8,
+                    borderRadius: 6,
+                    border: "1px solid #ddd",
+                  }}
+                />
+                <button type="submit">
+                  Confirmar cita <ArrowRight size={15} />
+                </button>
+                <button type="button" onClick={() => setChatTab("menu")}>
+                  Volver al menú
+                </button>
+              </form>
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
