@@ -8,6 +8,7 @@ import {
   ArrowUpRight,
   BarChart3,
   BriefcaseBusiness,
+  Calendar,
   CheckCircle2,
   FileText,
   Globe,
@@ -94,6 +95,7 @@ const nav = [
   { name: "Documentos", icon: FileText },
   { name: "Mentes Nexus", icon: Sparkles },
   { name: "Facturación", icon: Receipt },
+  { name: "Citas", icon: Calendar },
   { name: "Pedir nuevo trabajo", icon: Plus },
 ];
 
@@ -148,6 +150,15 @@ type BillingItem = {
   due_date: string;
   status: "al_dia" | "pendiente" | "vencido";
   payment_link: string | null;
+};
+type DocumentItem = {
+  id: string;
+  company_id: string | null;
+  title: string;
+  file_path: string;
+  file_url: string;
+  uploaded_by: string | null;
+  created_at: string;
 };
 
 function isNexusAdmin(email?: string | null) {
@@ -209,6 +220,7 @@ export default function NexusApp() {
   const [editProjectClientEmail, setEditProjectClientEmail] = useState("");
   const [isSavingProject, setIsSavingProject] = useState(false);
   const [adminDrafts, setAdminDrafts] = useState<Record<string, string>>({});
+  const [brokenMediaIds, setBrokenMediaIds] = useState<Record<string, boolean>>({});
 
   useEffect(() => {
     if (selectedProject) {
@@ -421,6 +433,13 @@ export default function NexusApp() {
   const [publications, setPublications] = useState<PublicationItem[]>([]);
   const [appointments, setAppointments] = useState<AppointmentItem[]>([]);
   const [billingItems, setBillingItems] = useState<BillingItem[]>([]);
+  const [documents, setDocuments] = useState<DocumentItem[]>([]);
+
+  // Documents upload state
+  const [docCompanyId, setDocCompanyId] = useState("");
+  const [docTitle, setDocTitle] = useState("");
+  const [docFile, setDocFile] = useState<File | null>(null);
+  const [uploadingDoc, setUploadingDoc] = useState(false);
 
   // Client & Admin forms
   const [feedbackDrafts, setFeedbackDrafts] = useState<Record<string, string>>({});
@@ -484,7 +503,7 @@ export default function NexusApp() {
   const loadWorkspaceData = useCallback(
     async (activeRole: string, activeCompanyId: string | null) => {
       if (activeRole === "Vista Agencia") {
-        const [coRes, prRes, puRes, apRes, biRes] = await Promise.all([
+        const [coRes, prRes, puRes, apRes, biRes, doRes] = await Promise.all([
           supabase
             .from("companies")
             .select("id, name, whatsapp, client_email")
@@ -493,6 +512,7 @@ export default function NexusApp() {
           supabase.from("publications").select("*").order("created_at", { ascending: false }),
           supabase.from("appointments").select("*").order("scheduled_at", { ascending: true }),
           supabase.from("billing").select("*").order("due_date", { ascending: true }),
+          supabase.from("documents").select("*").order("created_at", { ascending: false }),
         ]);
         if (coRes.data) {
           setCompanies(coRes.data);
@@ -501,14 +521,16 @@ export default function NexusApp() {
             setNewProject((prev) => ({ ...prev, company_id: prev.company_id || firstId }));
             setNewPub((prev) => ({ ...prev, company_id: prev.company_id || firstId }));
             setNewBilling((prev) => ({ ...prev, company_id: prev.company_id || firstId }));
+            setDocCompanyId((prev) => prev || firstId);
           }
         }
         if (prRes.data) setProjects(prRes.data);
         if (puRes.data) setPublications(puRes.data);
         if (apRes.data) setAppointments(apRes.data);
         if (!biRes.error && biRes.data) setBillingItems(biRes.data);
+        if (!doRes.error && doRes.data) setDocuments(doRes.data);
       } else if (activeRole === "Vista Cliente" && activeCompanyId) {
-        const [coRes, prRes, puRes, biRes] = await Promise.all([
+        const [coRes, prRes, puRes, biRes, doRes] = await Promise.all([
           supabase
             .from("companies")
             .select("id, name, whatsapp, client_email")
@@ -528,6 +550,11 @@ export default function NexusApp() {
             .select("*")
             .eq("company_id", activeCompanyId)
             .order("due_date", { ascending: true }),
+          supabase
+            .from("documents")
+            .select("*")
+            .eq("company_id", activeCompanyId)
+            .order("created_at", { ascending: false }),
         ]);
         if (coRes.data) setCompanies(coRes.data);
 
@@ -555,6 +582,7 @@ export default function NexusApp() {
         setProjects(clientProjects);
         if (puRes.data) setPublications(puRes.data);
         if (!biRes.error && biRes.data) setBillingItems(biRes.data);
+        if (!doRes.error && doRes.data) setDocuments(doRes.data);
       }
     },
     [session?.user?.email]
@@ -925,6 +953,111 @@ export default function NexusApp() {
     await loadWorkspaceData(role, companyId);
   }
 
+  async function handleDeleteAppointment(id: string) {
+    if (!window.confirm("¿Eliminar esta cita agendada?")) return;
+    const { error } = await supabase.from("appointments").delete().eq("id", id);
+    if (error) {
+      setStatusMsg("Error al eliminar cita: " + error.message);
+      return;
+    }
+    setAppointments((prev) => prev.filter((a) => a.id !== id));
+    setStatusMsg("Cita eliminada.");
+  }
+
+  async function handleUploadDocument(e: React.FormEvent) {
+    e.preventDefault();
+    if (!docFile) {
+      setStatusMsg("Selecciona un archivo PDF antes de subir.");
+      return;
+    }
+    const isPdf =
+      docFile.type === "application/pdf" || docFile.name.toLowerCase().endsWith(".pdf");
+    if (!isPdf) {
+      setStatusMsg("Solo se permiten archivos PDF.");
+      return;
+    }
+
+    const targetCompanyId =
+      role === "Vista Agencia" ? docCompanyId || companies[0]?.id || null : companyId;
+
+    setUploadingDoc(true);
+    try {
+      const safeName = docFile.name
+        .toLowerCase()
+        .replace(/[^a-z0-9._-]/g, "-")
+        .replace(/-+/g, "-");
+      const folder = targetCompanyId || "general";
+      const filePath = `${folder}/${Date.now()}-${safeName}`;
+
+      const { error: uploadError } = await supabase.storage
+        .from("nexus-documents")
+        .upload(filePath, docFile, {
+          contentType: "application/pdf",
+          upsert: false,
+        });
+
+      if (uploadError) {
+        setStatusMsg("Error al subir PDF: " + uploadError.message);
+        return;
+      }
+
+      const { data: pubData } = supabase.storage
+        .from("nexus-documents")
+        .getPublicUrl(filePath);
+
+      const { error: dbError } = await supabase.from("documents").insert({
+        company_id: targetCompanyId,
+        title: docTitle.trim() || docFile.name.replace(/\.pdf$/i, ""),
+        file_path: filePath,
+        file_url: pubData.publicUrl,
+        uploaded_by: session?.user?.email ?? null,
+      });
+
+      if (dbError) {
+        setStatusMsg("PDF subido, pero falló el registro: " + dbError.message);
+        return;
+      }
+
+      setDocTitle("");
+      setDocFile(null);
+      setStatusMsg("Documento PDF subido correctamente.");
+      await loadWorkspaceData(role, companyId);
+    } finally {
+      setUploadingDoc(false);
+    }
+  }
+
+  async function handleOpenDocument(doc: DocumentItem) {
+    const { data: signed, error } = await supabase.storage
+      .from("nexus-documents")
+      .createSignedUrl(doc.file_path, 120);
+
+    const targetUrl = !error && signed?.signedUrl ? signed.signedUrl : doc.file_url;
+    window.open(targetUrl, "_blank", "noopener,noreferrer");
+  }
+
+  async function handleDeleteDocument(doc: DocumentItem) {
+    if (!window.confirm(`¿Eliminar el documento "${doc.title}"?`)) return;
+
+    const { error: storageError } = await supabase.storage
+      .from("nexus-documents")
+      .remove([doc.file_path]);
+
+    if (storageError) {
+      setStatusMsg("Error al borrar archivo: " + storageError.message);
+      return;
+    }
+
+    const { error: dbError } = await supabase.from("documents").delete().eq("id", doc.id);
+    if (dbError) {
+      setStatusMsg("Error al borrar registro: " + dbError.message);
+      return;
+    }
+
+    setDocuments((prev) => prev.filter((d) => d.id !== doc.id));
+    setStatusMsg("Documento eliminado.");
+  }
+
   async function handleBookAppointment(e: React.FormEvent) {
     e.preventDefault();
     if (!apptName.trim() || !apptPhone.trim() || !apptDate) return;
@@ -961,6 +1094,304 @@ export default function NexusApp() {
   const companyNameMap = Object.fromEntries(companies.map((c) => [c.id, c.name]));
   const companyWhatsappMap = Object.fromEntries(companies.map((c) => [c.id, c.whatsapp]));
 
+  const renderClientPublicationsCard = () => (
+    <div className="case-card" style={{ padding: 18 }}>
+      <h3>Aprobación de publicaciones</h3>
+      {publications.length === 0 ? (
+        <p>No hay publicaciones pendientes por revisar.</p>
+      ) : (
+        publications.map((pub) => {
+          const ytUrl = getYouTubeEmbedUrl(pub.media_url);
+          const isBroken = !!brokenMediaIds[pub.id];
+
+          return (
+            <div key={pub.id} style={{ padding: "12px 0", borderBottom: "1px solid #eee" }}>
+              <div style={{ display: "flex", justifyContent: "space-between", gap: 10 }}>
+                <strong>{pub.title}</strong>
+                <span style={{ fontSize: 12, fontWeight: 700 }}>{pub.status}</span>
+              </div>
+
+              {(pub as any).admin_comment && (
+                <div
+                  style={{
+                    marginTop: 8,
+                    padding: "8px 10px",
+                    borderRadius: 6,
+                    background: "#eff6ff",
+                    border: "1px solid #bfdbfe",
+                    fontSize: 12,
+                    color: "#1e40af",
+                  }}
+                >
+                  <strong>Nota de la agencia:</strong> {(pub as any).admin_comment}
+                </div>
+              )}
+
+              {pub.copy && <p style={{ fontSize: 13 }}>{pub.copy}</p>}
+              {pub.feedback && (
+                <div
+                  style={{
+                    margin: "8px 0",
+                    padding: "8px 10px",
+                    borderRadius: 6,
+                    background: "#fff7ed",
+                    border: "1px solid #fdba74",
+                    fontSize: 13,
+                    color: "#9a3412",
+                  }}
+                >
+                  <strong>Observación del cliente:</strong> {pub.feedback}
+                </div>
+              )}
+              {pub.media_url && (
+                <div
+                  style={{
+                    margin: "10px 0",
+                    borderRadius: 8,
+                    overflow: "hidden",
+                    border: "1px solid #eee",
+                    background: "#f8fafc",
+                  }}
+                >
+                  {ytUrl ? (
+                    <iframe
+                      src={ytUrl}
+                      title={pub.title || "Video de publicación"}
+                      style={{
+                        width: "100%",
+                        aspectRatio: "16 / 9",
+                        border: 0,
+                        display: "block",
+                      }}
+                      allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                      allowFullScreen
+                    />
+                  ) : isBroken ? (
+                    <div style={{ padding: 12, fontSize: 12, color: "#666" }}>
+                      Vista previa no disponible.{" "}
+                      <a href={pub.media_url} target="_blank" rel="noreferrer">
+                        Abrir enlace
+                      </a>
+                    </div>
+                  ) : (
+                    <img
+                      src={pub.media_url}
+                      alt={pub.title || "Imagen de publicación"}
+                      onError={() =>
+                        setBrokenMediaIds((prev) => ({ ...prev, [pub.id]: true }))
+                      }
+                      style={{
+                        width: "100%",
+                        maxHeight: 380,
+                        objectFit: "contain",
+                        display: "block",
+                      }}
+                    />
+                  )}
+                </div>
+              )}
+              <input
+                placeholder="Comentario o ajuste (opcional)"
+                value={feedbackDrafts[pub.id] ?? pub.feedback ?? ""}
+                onChange={(e) =>
+                  setFeedbackDrafts({ ...feedbackDrafts, [pub.id]: e.target.value })
+                }
+                style={{
+                  width: "100%",
+                  padding: 8,
+                  margin: "8px 0",
+                  borderRadius: 6,
+                  border: "1px solid #ddd",
+                }}
+              />
+              <div style={{ display: "flex", gap: 10 }}>
+                <button
+                  type="button"
+                  className="primary"
+                  onClick={() => handlePublicationDecision(pub.id, "Aprobado")}
+                >
+                  Aprobar <CheckCircle2 size={15} />
+                </button>
+                <button
+                  type="button"
+                  className="text-button"
+                  onClick={() => handlePublicationDecision(pub.id, "Cambios solicitados")}
+                >
+                  Solicitar cambios
+                </button>
+              </div>
+            </div>
+          );
+        })
+      )}
+    </div>
+  );
+
+  const renderClientProjectsCard = () => (
+    <div className="case-card" style={{ padding: 18 }}>
+      <h3>Mis proyectos</h3>
+      {projects.length === 0 ? (
+        <p>No tienes proyectos registrados aún.</p>
+      ) : (
+        projects.map((pr: any) => {
+          const currentStage = pr.stage || 1;
+          const tasks = Array.isArray(pr.checklist) ? pr.checklist : [];
+          const logs = Array.isArray(pr.progress_log) ? pr.progress_log : [];
+
+          return (
+            <div key={pr.id} style={{ padding: "12px 0", borderBottom: "1px solid #eee" }}>
+              <div
+                style={{
+                  display: "flex",
+                  justifyContent: "space-between",
+                  alignItems: "center",
+                  gap: 8,
+                }}
+              >
+                <strong>{pr.title}</strong>
+                <span style={{ fontSize: 11, color: "#666" }}>
+                  {pr.due_date ? `Entrega: ${pr.due_date}` : ""}
+                </span>
+              </div>
+
+              <div
+                style={{
+                  fontSize: 12,
+                  color: "#f26522",
+                  fontWeight: 700,
+                  marginTop: 2,
+                }}
+              >
+                {stages[currentStage - 1]}
+              </div>
+
+              <div style={{ display: "flex", gap: 4, marginTop: 6 }}>
+                {[1, 2, 3, 4].map((step) => (
+                  <div
+                    key={step}
+                    style={{
+                      flex: 1,
+                      height: 6,
+                      borderRadius: 999,
+                      background: step <= currentStage ? "#ff5a1f" : "#e5e7eb",
+                    }}
+                  />
+                ))}
+              </div>
+
+              {pr.description && (
+                <p style={{ fontSize: 12, color: "#444", marginTop: 8, marginBottom: 4 }}>
+                  {pr.description}
+                </p>
+              )}
+
+              {tasks.length > 0 && (
+                <div style={{ marginTop: 8 }}>
+                  <div style={{ fontSize: 11, fontWeight: 700, color: "#555", marginBottom: 4 }}>
+                    Entregables:
+                  </div>
+                  <div style={{ display: "grid", gap: 4 }}>
+                    {tasks.map((t: any) => (
+                      <div
+                        key={t.id}
+                        style={{
+                          fontSize: 12,
+                          display: "flex",
+                          alignItems: "center",
+                          gap: 6,
+                          color: t.done ? "#888" : "#222",
+                          textDecoration: t.done ? "line-through" : "none",
+                        }}
+                      >
+                        <span>{t.done ? "✅" : "⬜"}</span>
+                        <span>{t.title}</span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {logs.length > 0 && (
+                <div style={{ marginTop: 8 }}>
+                  <div style={{ fontSize: 11, fontWeight: 700, color: "#555", marginBottom: 4 }}>
+                    Últimos avances:
+                  </div>
+                  <div style={{ display: "grid", gap: 4 }}>
+                    {logs.map((entry: any) => (
+                      <div
+                        key={entry.id}
+                        style={{
+                          background: "#f9fafb",
+                          borderRadius: 6,
+                          padding: "6px 8px",
+                          fontSize: 11,
+                        }}
+                      >
+                        <div style={{ color: "#777", fontSize: 10 }}>{entry.date}</div>
+                        <div>{entry.text}</div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          );
+        })
+      )}
+    </div>
+  );
+
+  const renderDocumentsListCard = () => (
+    <div className="case-card" style={{ padding: 18 }}>
+      <h3>Archivos cargados</h3>
+      {documents.length === 0 ? (
+        <p style={{ fontSize: 13 }}>Aún no hay PDFs subidos.</p>
+      ) : (
+        documents.map((doc) => (
+          <div
+            key={doc.id}
+            style={{
+              display: "flex",
+              justifyContent: "space-between",
+              alignItems: "center",
+              flexWrap: "wrap",
+              gap: 10,
+              padding: "10px 0",
+              borderBottom: "1px solid #eee",
+            }}
+          >
+            <div>
+              <strong>{doc.title}</strong>
+              <div style={{ fontSize: 12, color: "#666" }}>
+                {doc.company_id ? companyNameMap[doc.company_id] || "Cliente" : "General"} ·{" "}
+                {new Date(doc.created_at).toLocaleDateString("es-CO")}
+              </div>
+            </div>
+            <div style={{ display: "flex", gap: 8 }}>
+              <button
+                type="button"
+                className="text-button"
+                onClick={() => handleOpenDocument(doc)}
+              >
+                Abrir PDF <ArrowUpRight size={14} />
+              </button>
+              {role === "Vista Agencia" && (
+                <button
+                  type="button"
+                  onClick={() => handleDeleteDocument(doc)}
+                  aria-label={`Eliminar ${doc.title}`}
+                  style={{ background: "none", border: 0, color: "#b91c1c", cursor: "pointer" }}
+                >
+                  <Trash2 size={16} />
+                </button>
+              )}
+            </div>
+          </div>
+        ))
+      )}
+    </div>
+  );
+
   return (
     <div className="app">
       <aside className="sidebar">
@@ -973,7 +1404,11 @@ export default function NexusApp() {
         </div>
         <nav>
           {nav
-            .filter((item) => role !== "Vista Agencia" || item.name !== "Pedir nuevo trabajo")
+            .filter((item) => {
+              if (role === "Vista Agencia" && item.name === "Pedir nuevo trabajo") return false;
+              if (role !== "Vista Agencia" && item.name === "Citas") return false;
+              return true;
+            })
             .map(({ name, icon: Icon }) => (
               <button
                 key={name}
@@ -1398,1427 +1833,4 @@ export default function NexusApp() {
                       >
                         {companies.map((co) => (
                           <option key={co.id} value={co.id}>
-                            {co.name}
-                          </option>
-                        ))}
-                      </select>
-                      <input
-                        placeholder="Título de la pieza"
-                        value={newPub.title}
-                        onChange={(e) => setNewPub({ ...newPub, title: e.target.value })}
-                        style={{
-                          width: "100%",
-                          padding: 10,
-                          margin: "6px 0",
-                          borderRadius: 6,
-                          border: "1px solid #ddd",
-                        }}
-                      />
-                      <textarea
-                        placeholder="Copy o descripción"
-                        value={newPub.copy}
-                        onChange={(e) => setNewPub({ ...newPub, copy: e.target.value })}
-                        style={{
-                          width: "100%",
-                          padding: 10,
-                          margin: "6px 0",
-                          borderRadius: 6,
-                          border: "1px solid #ddd",
-                        }}
-                      />
-                      <input
-                        placeholder="URL de YouTube (No listado) o imagen"
-                        value={newPub.media_url}
-                        onChange={(e) => setNewPub({ ...newPub, media_url: e.target.value })}
-                        style={{
-                          width: "100%",
-                          padding: 10,
-                          margin: "6px 0",
-                          borderRadius: 6,
-                          border: "1px solid #ddd",
-                        }}
-                      />
-                      <button className="primary" type="submit" style={{ marginTop: 8 }}>
-                        Publicar en parrilla <Plus size={16} />
-                      </button>
-                    </form>
-                  </div>
-
-                  <div className="case-card" style={{ padding: 18, marginTop: 18 }}>
-                    <h3>Citas agendadas</h3>
-                    {appointments.length === 0 ? (
-                      <p style={{ fontSize: 12 }}>Aún no hay citas agendadas.</p>
-                    ) : (
-                      appointments.map((ap) => (
-                        <div
-                          key={ap.id}
-                          style={{
-                            padding: "10px 0",
-                            borderBottom: "1px solid #eee",
-                            fontSize: 12,
-                          }}
-                        >
-                          <strong>{ap.name}</strong> · {ap.phone}
-                          <div>{new Date(ap.scheduled_at).toLocaleString()}</div>
-                        </div>
-                      ))
-                    )}
-                  </div>
-                </>
-              )}
-
-              {page === "Mis publicaciones" && (
-                <div className="case-card" style={{ padding: 18 }}>
-                  <h3>Publicaciones creadas</h3>
-                  {publications.length === 0 ? (
-                    <p>No hay publicaciones registradas.</p>
-                  ) : (
-                    publications.map((pub) => (
-                      <div
-                        key={pub.id}
-                        style={{
-                          padding: "10px 0",
-                          borderBottom: "1px solid #eee",
-                          display: "flex",
-                          justifyContent: "space-between",
-                          alignItems: "center",
-                          gap: 12,
-                        }}
-                      >
-                        <div>
-                          <strong>{pub.title}</strong>
-                          <div style={{ fontSize: 12, opacity: 0.75 }}>Estado: {pub.status}</div>
-                          {((pub as any).client_comment ||
-                            (pub as any).feedback ||
-                            (pub as any).notes ||
-                            (pub as any).review_note) && (
-                            <div
-                              style={{
-                                marginTop: 6,
-                                padding: "6px 10px",
-                                borderRadius: 6,
-                                background: "#fff7ed",
-                                border: "1px solid #fed7aa",
-                                fontSize: 12,
-                                color: "#9a3412",
-                              }}
-                            >
-                              <strong>Comentario del cliente:</strong>{" "}
-                              {(pub as any).client_comment ||
-                                (pub as any).feedback ||
-                                (pub as any).notes ||
-                                (pub as any).review_note}
-                            </div>
-                          )}
-                          <div
-                            style={{
-                              marginTop: 8,
-                              display: "flex",
-                              gap: 6,
-                              alignItems: "center",
-                            }}
-                          >
-                            <input
-                              type="text"
-                              placeholder="Escribe una nota para el cliente..."
-                              value={adminDrafts[pub.id] ?? (pub as any).admin_comment ?? ""}
-                              onChange={(e) =>
-                                setAdminDrafts((prev) => ({ ...prev, [pub.id]: e.target.value }))
-                              }
-                              style={{
-                                flex: 1,
-                                minWidth: 220,
-                                fontSize: 12,
-                                padding: "5px 8px",
-                                borderRadius: 6,
-                                border: "1px solid #d1d5db",
-                              }}
-                            />
-                            <button
-                              type="button"
-                              onClick={() => handleSaveAdminComment(pub.id)}
-                              style={{
-                                fontSize: 11,
-                                padding: "5px 10px",
-                                borderRadius: 6,
-                                border: "1px solid #fdba74",
-                                background: "#fff7ed",
-                                color: "#c2410c",
-                                cursor: "pointer",
-                              }}
-                            >
-                              Guardar nota
-                            </button>
-                          </div>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => handleDeletePub(pub.id)}
-                          style={{
-                            fontSize: 11,
-                            padding: "4px 8px",
-                            borderRadius: 6,
-                            border: "1px solid #fecaca",
-                            background: "#fef2f2",
-                            color: "#b91c1c",
-                            cursor: "pointer",
-                          }}
-                        >
-                          Eliminar
-                        </button>
-                      </div>
-                    ))
-                  )}
-                </div>
-              )}
-
-              {page === "Mis proyectos" && (
-                <div className="case-card" style={{ padding: 18 }}>
-                  <h3>Proyectos y etapas</h3>
-                  {projects.length === 0 ? (
-                    <p>No hay proyectos registrados.</p>
-                  ) : (
-                    projects.map((pr) => (
-                      <div
-                        key={pr.id}
-                        style={{ padding: "10px 0", borderBottom: "1px solid #eee" }}
-                      >
-                        <strong>{pr.title}</strong>
-                        <div style={{ fontSize: 12, color: "#666" }}>
-                          {stages[(pr.stage || 1) - 1]}
-                        </div>
-                        <div style={{ display: "flex", gap: 12, alignItems: "center", marginTop: 6 }}>
-                          <button
-                            type="button"
-                            className="text-button"
-                            onClick={() => setSelectedProject(pr)}
-                          >
-                            Abrir proyecto
-                          </button>
-                          {pr.stage < 4 && (
-                            <button
-                              type="button"
-                              className="text-button"
-                              onClick={() => handleAdvanceStage(pr)}
-                            >
-                              Avanzar etapa <ArrowRight size={14} />
-                            </button>
-                          )}
-                        </div>
-                      </div>
-                    ))
-                  )}
-
-                  {selectedProject && (
-                    <div className="case-card" style={{ padding: 18, marginTop: 18 }}>
-                      <div
-                        style={{
-                          display: "flex",
-                          justifyContent: "space-between",
-                          alignItems: "center",
-                        }}
-                      >
-                        <h3>{selectedProject.title}</h3>
-                        <button
-                          type="button"
-                          className="text-button"
-                          onClick={() => setSelectedProject(null)}
-                        >
-                          Cerrar
-                        </button>
-                      </div>
-
-                      <div style={{ marginTop: 12 }}>
-                        <div style={{ fontSize: 13, color: "#666", marginBottom: 8 }}>
-                          Etapa actual:{" "}
-                          <strong>{stages[(selectedProject.stage || 1) - 1]}</strong>
-                        </div>
-                        <div style={{ display: "flex", gap: 6 }}>
-                          {[1, 2, 3, 4].map((step) => {
-                            const current = selectedProject.stage || 1;
-                            const active = step <= current;
-                            return (
-                              <button
-                                key={step}
-                                type="button"
-                                onClick={() => handleSetProjectStage(selectedProject, step)}
-                                style={{
-                                  flex: 1,
-                                  height: 10,
-                                  borderRadius: 999,
-                                  border: "none",
-                                  cursor: "pointer",
-                                  background: active ? "#ff5a1f" : "#e5e7eb",
-                                }}
-                                title={stages[step - 1]}
-                              />
-                            );
-                          })}
-                        </div>
-                        <div style={{ display: "flex", gap: 8, marginTop: 12, flexWrap: "wrap" }}>
-                          {(selectedProject.stage || 1) > 1 && (
-                            <button
-                              type="button"
-                              className="text-button"
-                              onClick={() =>
-                                handleSetProjectStage(
-                                  selectedProject,
-                                  (selectedProject.stage || 1) - 1
-                                )
-                              }
-                            >
-                              Retroceder etapa
-                            </button>
-                          )}
-                          {(selectedProject.stage || 1) < 4 && (
-                            <button
-                              type="button"
-                              className="primary"
-                              onClick={() =>
-                                handleSetProjectStage(
-                                  selectedProject,
-                                  (selectedProject.stage || 1) + 1
-                                )
-                              }
-                            >
-                              Avanzar etapa <ArrowRight size={14} />
-                            </button>
-                          )}
-                        </div>
-                      </div>
-
-                      <form
-                        onSubmit={handleSaveProjectDetails}
-                        style={{ marginTop: 16, display: "grid", gap: 10 }}
-                      >
-                        <input
-                          type="text"
-                          value={editProjectTitle}
-                          onChange={(e) => setEditProjectTitle(e.target.value)}
-                          placeholder="Título del proyecto"
-                          required
-                        />
-                        <textarea
-                          value={editProjectDescription}
-                          onChange={(e) => setEditProjectDescription(e.target.value)}
-                          placeholder="Descripción o resumen del proyecto"
-                          rows={3}
-                        />
-                        <input
-                          type="date"
-                          value={editProjectDueDate}
-                          onChange={(e) => setEditProjectDueDate(e.target.value)}
-                        />
-                        <input
-                          type="email"
-                          placeholder="Correo del cliente (ej. cliente@correo.com)"
-                          value={editProjectClientEmail}
-                          onChange={(e) => setEditProjectClientEmail(e.target.value)}
-                        />
-                        <div
-                          style={{
-                            display: "flex",
-                            justifyContent: "space-between",
-                            alignItems: "center",
-                            gap: 8,
-                          }}
-                        >
-                          <button type="submit" className="primary" disabled={isSavingProject}>
-                            {isSavingProject ? "Guardando..." : "Guardar cambios"}
-                          </button>
-                          <button
-                            type="button"
-                            className="text-button"
-                            style={{ color: "#dc2626" }}
-                            onClick={() => handleDeleteProject(selectedProject.id)}
-                          >
-                            Eliminar proyecto
-                          </button>
-                        </div>
-                      </form>
-
-                      <div style={{ marginTop: 20, borderTop: "1px solid #eee", paddingTop: 14 }}>
-                        <h4 style={{ marginBottom: 8 }}>Entregables / Checklist</h4>
-                        <form
-                          onSubmit={handleAddChecklistItem}
-                          style={{ display: "flex", gap: 6, marginBottom: 10 }}
-                        >
-                          <input
-                            type="text"
-                            value={newTaskTitle}
-                            onChange={(e) => setNewTaskTitle(e.target.value)}
-                            placeholder="Nueva tarea (ej. Aprobar artes)"
-                            style={{ flex: 1 }}
-                          />
-                          <button type="submit" className="text-button">
-                            Agregar
-                          </button>
-                        </form>
-                        {(selectedProject.checklist || []).length === 0 ? (
-                          <p style={{ fontSize: 12, color: "#666" }}>
-                            Aún no hay entregables agregados.
-                          </p>
-                        ) : (
-                          <div style={{ display: "grid", gap: 6 }}>
-                            {(selectedProject.checklist || []).map((task: any) => (
-                              <label
-                                key={task.id}
-                                style={{
-                                  display: "flex",
-                                  alignItems: "center",
-                                  gap: 8,
-                                  fontSize: 13,
-                                  cursor: "pointer",
-                                  textDecoration: task.done ? "line-through" : "none",
-                                  color: task.done ? "#888" : "inherit",
-                                }}
-                              >
-                                <input
-                                  type="checkbox"
-                                  checked={!!task.done}
-                                  onChange={() => handleToggleChecklistItem(task.id)}
-                                />
-                                {task.title}
-                              </label>
-                            ))}
-                          </div>
-                        )}
-                      </div>
-
-                      <div style={{ marginTop: 20, borderTop: "1px solid #eee", paddingTop: 14 }}>
-                        <h4 style={{ marginBottom: 8 }}>
-                          Bitácora de avances (visible para el cliente)
-                        </h4>
-                        <form
-                          onSubmit={handleAddProgressLog}
-                          style={{ display: "flex", gap: 6, marginBottom: 10 }}
-                        >
-                          <input
-                            type="text"
-                            value={newLogNote}
-                            onChange={(e) => setNewLogNote(e.target.value)}
-                            placeholder="Escribe un avance..."
-                            style={{ flex: 1 }}
-                          />
-                          <button type="submit" className="primary">
-                            Publicar
-                          </button>
-                        </form>
-                        {(selectedProject.progress_log || []).length === 0 ? (
-                          <p style={{ fontSize: 12, color: "#666" }}>Sin novedades todavía.</p>
-                        ) : (
-                          <div style={{ display: "grid", gap: 8 }}>
-                            {(selectedProject.progress_log || []).map((entry: any) => (
-                              <div
-                                key={entry.id}
-                                style={{
-                                  background: "#f9fafb",
-                                  borderRadius: 8,
-                                  padding: "8px 10px",
-                                  fontSize: 12,
-                                }}
-                              >
-                                <div style={{ color: "#666", fontSize: 11 }}>{entry.date}</div>
-                                <div>{entry.text}</div>
-                              </div>
-                            ))}
-                          </div>
-                        )}
-                      </div>
-                    </div>
-                  )}
-                </div>
-              )}
-
-              {page === "Mis resultados" && (
-                <div className="case-grid">
-                  <div className="case-card" style={{ padding: 18 }}>
-                    <strong>Empresas activas</strong>
-                    <div style={{ fontSize: 28, fontWeight: 800, marginTop: 6 }}>
-                      {companies.length}
-                    </div>
-                  </div>
-                  <div className="case-card" style={{ padding: 18 }}>
-                    <strong>Publicaciones aprobadas</strong>
-                    <div style={{ fontSize: 28, fontWeight: 800, marginTop: 6 }}>
-                      {publications.filter((p) => p.status === "Aprobado").length}
-                    </div>
-                  </div>
-                  <div className="case-card" style={{ padding: 18 }}>
-                    <strong>Cambios solicitados</strong>
-                    <div style={{ fontSize: 28, fontWeight: 800, marginTop: 6 }}>
-                      {publications.filter((p) => p.status === "Cambios solicitados").length}
-                    </div>
-                  </div>
-                </div>
-              )}
-
-              {page === "Portafolio" && (
-                <div className="case-grid">
-                  <form className="case-card" style={{ padding: 18 }} onSubmit={handleCreateCase}>
-                    <h3>Agregar caso al portafolio</h3>
-                    <input
-                      placeholder="Nombre del cliente/caso"
-                      value={newCase.name}
-                      onChange={(e) => setNewCase({ ...newCase, name: e.target.value })}
-                      style={{
-                        width: "100%",
-                        padding: 10,
-                        margin: "6px 0",
-                        borderRadius: 6,
-                        border: "1px solid #ddd",
-                      }}
-                    />
-                    <select
-                      value={newCase.category}
-                      onChange={(e) => setNewCase({ ...newCase, category: e.target.value })}
-                      style={{
-                        width: "100%",
-                        padding: 10,
-                        margin: "6px 0",
-                        borderRadius: 6,
-                        border: "1px solid #ddd",
-                      }}
-                    >
-                      <option value="Sitios Web">Sitios Web</option>
-                      <option value="Fanpages">Fanpages</option>
-                      <option value="Redes">Redes</option>
-                    </select>
-                    <input
-                      placeholder="Resultado (ej. +140% ventas)"
-                      value={newCase.result}
-                      onChange={(e) => setNewCase({ ...newCase, result: e.target.value })}
-                      style={{
-                        width: "100%",
-                        padding: 10,
-                        margin: "6px 0",
-                        borderRadius: 6,
-                        border: "1px solid #ddd",
-                      }}
-                    />
-                    <input
-                      placeholder="Testimonio"
-                      value={newCase.quote}
-                      onChange={(e) => setNewCase({ ...newCase, quote: e.target.value })}
-                      style={{
-                        width: "100%",
-                        padding: 10,
-                        margin: "6px 0",
-                        borderRadius: 6,
-                        border: "1px solid #ddd",
-                      }}
-                    />
-                    <button className="primary" type="submit" style={{ marginTop: 8 }}>
-                      Agregar al portafolio <Plus size={16} />
-                    </button>
-                  </form>
-
-                  <div className="case-card" style={{ padding: 18, gridColumn: "span 2" }}>
-                    <h3>Portafolio actual</h3>
-                    {cases.map((c) => (
-                      <div
-                        key={c.id}
-                        style={{
-                          display: "flex",
-                          justifyContent: "space-between",
-                          alignItems: "center",
-                          padding: "8px 0",
-                          borderBottom: "1px solid #eee",
-                        }}
-                      >
-                        <span>
-                          <strong>{c.name}</strong> ({c.category}){" "}
-                          {c.result ? `· ${c.result}` : ""}
-                        </span>
-                        {!c.id.startsWith("demo-") && (
-                          <button
-                            type="button"
-                            onClick={() => handleDeleteCase(c.id)}
-                            aria-label={`Eliminar ${c.name}`}
-                            style={{ background: "none", border: "0", color: "#d95114" }}
-                          >
-                            <Trash2 size={16} />
-                          </button>
-                        )}
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
-
-              {page === "Documentos" && (
-                <section>
-                  <h1>Documentos</h1>
-                  <p>Repositorio compartido de contratos, cotizaciones aprobadas y briefs.</p>
-                  <div className="case-grid">
-                    <div className="case-card" style={{ padding: 18 }}>
-                      <strong>Contrato de servicios</strong>
-                      <p>Vigente · PDF compartido</p>
-                    </div>
-                    <div className="case-card" style={{ padding: 18 }}>
-                      <strong>Brief de campaña</strong>
-                      <p>Actualizado por el equipo</p>
-                    </div>
-                  </div>
-                </section>
-              )}
-
-              {page === "Mentes Nexus" && (
-                <section>
-                  <h1>Mentes Nexus</h1>
-                  <p>Noticias, tendencias, datos curiosos y análisis del mundo del marketing.</p>
-                  <div className="case-grid">
-                    <article className="case-card" style={{ padding: 18 }}>
-                      <span className="badge">Dato curioso</span>
-                      <h3 style={{ marginTop: 8 }}>El gancho de los primeros 2 segundos</h3>
-                      <p>
-                        Los videos cortos que cambian de plano o encuadre al inicio retienen más
-                        audiencia orgánica.
-                      </p>
-                    </article>
-                    <article className="case-card" style={{ padding: 18 }}>
-                      <span className="badge">Tendencia</span>
-                      <h3 style={{ marginTop: 8 }}>Búsqueda social antes que buscadores</h3>
-                      <p>
-                        Cada vez más usuarios validan marcas y reseñas directamente en TikTok, Instagram y
-                        YouTube.
-                      </p>
-                    </article>
-                  </div>
-                </section>
-              )}
-
-              {page === "Facturación" && (
-                <div className="case-grid">
-                  <form className="case-card" style={{ padding: 18 }} onSubmit={handleCreateBilling}>
-                    <h3>Registrar cobro / plan</h3>
-                    <select
-                      value={newBilling.company_id}
-                      onChange={(e) => setNewBilling({ ...newBilling, company_id: e.target.value })}
-                      style={{
-                        width: "100%",
-                        padding: 10,
-                        margin: "6px 0",
-                        borderRadius: 6,
-                        border: "1px solid #ddd",
-                      }}
-                    >
-                      {companies.map((co) => (
-                        <option key={co.id} value={co.id}>
-                          {co.name}
-                        </option>
-                      ))}
-                    </select>
-                    <input
-                      required
-                      placeholder="Plan (ej. Plan Crecimiento Mensual)"
-                      value={newBilling.plan_name}
-                      onChange={(e) => setNewBilling({ ...newBilling, plan_name: e.target.value })}
-                      style={{
-                        width: "100%",
-                        padding: 10,
-                        margin: "6px 0",
-                        borderRadius: 6,
-                        border: "1px solid #ddd",
-                      }}
-                    />
-                    <input
-                      required
-                      type="number"
-                      placeholder="Valor (ej. 1500000)"
-                      value={newBilling.amount}
-                      onChange={(e) => setNewBilling({ ...newBilling, amount: e.target.value })}
-                      style={{
-                        width: "100%",
-                        padding: 10,
-                        margin: "6px 0",
-                        borderRadius: 6,
-                        border: "1px solid #ddd",
-                      }}
-                    />
-                    <input
-                      required
-                      type="date"
-                      value={newBilling.due_date}
-                      onChange={(e) => setNewBilling({ ...newBilling, due_date: e.target.value })}
-                      style={{
-                        width: "100%",
-                        padding: 10,
-                        margin: "6px 0",
-                        borderRadius: 6,
-                        border: "1px solid #ddd",
-                      }}
-                    />
-                    <select
-                      value={newBilling.status}
-                      onChange={(e) =>
-                        setNewBilling({
-                          ...newBilling,
-                          status: e.target.value as BillingItem["status"],
-                        })
-                      }
-                      style={{
-                        width: "100%",
-                        padding: 10,
-                        margin: "6px 0",
-                        borderRadius: 6,
-                        border: "1px solid #ddd",
-                      }}
-                    >
-                      <option value="pendiente">Pendiente</option>
-                      <option value="al_dia">Al día</option>
-                      <option value="vencido">Vencido</option>
-                    </select>
-                    <input
-                      placeholder="Link de pago (opcional)"
-                      value={newBilling.payment_link}
-                      onChange={(e) => setNewBilling({ ...newBilling, payment_link: e.target.value })}
-                      style={{
-                        width: "100%",
-                        padding: 10,
-                        margin: "6px 0",
-                        borderRadius: 6,
-                        border: "1px solid #ddd",
-                      }}
-                    />
-                    <button className="primary" type="submit" style={{ marginTop: 8 }}>
-                      Guardar cobro <Plus size={16} />
-                    </button>
-                  </form>
-
-                  <div className="case-card" style={{ padding: 18, gridColumn: "span 2" }}>
-                    <h3>Estado de facturación por cliente</h3>
-                    {billingItems.length === 0 ? (
-                      <p style={{ fontSize: 13 }}>Aún no hay registros de facturación.</p>
-                    ) : (
-                      billingItems.map((item) => {
-                        const badge = formatBillingStatus(item.status);
-                        return (
-                          <div
-                            key={item.id}
-                            style={{
-                              display: "flex",
-                              justifyContent: "space-between",
-                              alignItems: "center",
-                              flexWrap: "wrap",
-                              gap: 12,
-                              padding: "12px 0",
-                              borderBottom: "1px solid #eee",
-                            }}
-                          >
-                            <div>
-                              <strong>{companyNameMap[item.company_id] || "Cliente"}</strong> ·{" "}
-                              {item.plan_name}
-                              <div style={{ fontSize: 12, color: "#666", marginTop: 2 }}>
-                                Valor:{" "}
-                                <strong>${Number(item.amount).toLocaleString()}</strong> · Vence:{" "}
-                                {item.due_date}
-                              </div>
-                            </div>
-                            <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                              <span
-                                style={{
-                                  fontSize: 12,
-                                  fontWeight: 700,
-                                  color: badge.color,
-                                  background: badge.bg,
-                                  padding: "4px 10px",
-                                  borderRadius: 999,
-                                }}
-                              >
-                                {badge.label}
-                              </span>
-                              {item.status !== "al_dia" && (
-                                <>
-                                  <a
-                                    href={buildWhatsAppReminderUrl(
-                                      item,
-                                      companyNameMap[item.company_id] || "Cliente",
-                                      companyWhatsappMap[item.company_id]
-                                    )}
-                                    target="_blank"
-                                    rel="noreferrer"
-                                    className="primary"
-                                    style={{
-                                      display: "inline-flex",
-                                      textDecoration: "none",
-                                      padding: "6px 12px",
-                                      fontSize: 12,
-                                    }}
-                                  >
-                                    WhatsApp <MessageCircle size={14} />
-                                  </a>
-                                  <button
-                                    type="button"
-                                    className="text-button"
-                                    onClick={() => handleMarkBillingPaid(item.id)}
-                                  >
-                                    Marcar pagado
-                                  </button>
-                                </>
-                              )}
-                            </div>
-                          </div>
-                        );
-                      })
-                    )}
-                  </div>
-                </div>
-              )}
-            </section>
-          ) : role === "Vista Cliente" ? (
-            <section className="placeholder">
-              <div className="eyebrow">
-                <span></span> PORTAL DE CLIENTE NEXUS
-              </div>
-              <h1>{page === "Inicio" ? "Hola, bienvenido a tu espacio." : page}</h1>
-              <p>
-                Revisa tus publicaciones, el avance de tus proyectos, tu facturación o solicita un nuevo
-                trabajo.
-              </p>
-
-              {page === "Pedir nuevo trabajo" ? (
-                <form
-                  className="case-card"
-                  style={{ padding: 20, maxWidth: 540 }}
-                  onSubmit={handleClientRequest}
-                >
-                  <h3>Solicitar nuevo trabajo</h3>
-                  <input
-                    required
-                    placeholder="Ej. Landing page de campaña"
-                    value={reqTitle}
-                    onChange={(e) => setReqTitle(e.target.value)}
-                    style={{
-                      width: "100%",
-                      padding: 10,
-                      margin: "8px 0",
-                      borderRadius: 6,
-                      border: "1px solid #ddd",
-                    }}
-                  />
-                  <textarea
-                    placeholder="Objetivos, referencias o detalles"
-                    value={reqDesc}
-                    onChange={(e) => setReqDesc(e.target.value)}
-                    style={{
-                      width: "100%",
-                      padding: 10,
-                      margin: "8px 0",
-                      borderRadius: 6,
-                      border: "1px solid #ddd",
-                    }}
-                  />
-                  <input
-                    type="date"
-                    value={reqDate}
-                    onChange={(e) => setReqDate(e.target.value)}
-                    style={{
-                      width: "100%",
-                      padding: 10,
-                      margin: "8px 0",
-                      borderRadius: 6,
-                      border: "1px solid #ddd",
-                    }}
-                  />
-                  <button className="primary" type="submit" style={{ marginTop: 10 }}>
-                    Enviar solicitud <ArrowRight size={16} />
-                  </button>
-                </form>
-              ) : page === "Facturación" ? (
-                <div className="case-grid">
-                  {billingItems.length === 0 ? (
-                    <div className="case-card" style={{ padding: 20 }}>
-                      <h3>Estado de cuenta</h3>
-                      <p>No tienes cobros o mensualidades registradas por el momento.</p>
-                    </div>
-                  ) : (
-                    billingItems.map((item) => {
-                      const badge = formatBillingStatus(item.status);
-                      return (
-                        <div key={item.id} className="case-card" style={{ padding: 20 }}>
-                          <div
-                            style={{
-                              display: "flex",
-                              justifyContent: "space-between",
-                              alignItems: "center",
-                              gap: 8,
-                            }}
-                          >
-                            <h3>{item.plan_name}</h3>
-                            <span
-                              style={{
-                                fontSize: 12,
-                                fontWeight: 700,
-                                color: badge.color,
-                                background: badge.bg,
-                                padding: "4px 10px",
-                                borderRadius: 999,
-                              }}
-                            >
-                              {badge.label}
-                            </span>
-                          </div>
-                          <div style={{ fontSize: 22, fontWeight: 800, margin: "10px 0" }}>
-                            ${Number(item.amount).toLocaleString()}
-                          </div>
-                          <p style={{ fontSize: 13, marginBottom: 14 }}>
-                            Próximo vencimiento: {item.due_date}
-                          </p>
-                          {item.payment_link && item.status !== "al_dia" && (
-                            <a
-                              href={item.payment_link}
-                              target="_blank"
-                              rel="noreferrer"
-                              className="primary"
-                              style={{ display: "inline-flex", textDecoration: "none" }}
-                            >
-                              Pagar ahora <ArrowUpRight size={16} />
-                            </a>
-                          )}
-                        </div>
-                      );
-                    })
-                  )}
-                </div>
-              ) : (
-                <div className="case-grid">
-                  <div className="case-card" style={{ padding: 18 }}>
-                    <h3>Mis proyectos</h3>
-                    {projects.length === 0 ? (
-                      <p>No tienes proyectos registrados aún.</p>
-                    ) : (
-                      projects.map((pr: any) => {
-                        const currentStage = pr.stage || 1;
-                        const tasks = Array.isArray(pr.checklist) ? pr.checklist : [];
-                        const logs = Array.isArray(pr.progress_log) ? pr.progress_log : [];
-
-                        return (
-                          <div
-                            key={pr.id}
-                            style={{ padding: "12px 0", borderBottom: "1px solid #eee" }}
-                          >
-                            <div
-                              style={{
-                                display: "flex",
-                                justifyContent: "space-between",
-                                alignItems: "center",
-                                gap: 8,
-                              }}
-                            >
-                              <strong>{pr.title}</strong>
-                              <span style={{ fontSize: 11, color: "#666" }}>
-                                {pr.due_date ? `Entrega: ${pr.due_date}` : ""}
-                              </span>
-                            </div>
-
-                            <div
-                              style={{
-                                fontSize: 12,
-                                color: "#f26522",
-                                fontWeight: 700,
-                                marginTop: 2,
-                              }}
-                            >
-                              {stages[currentStage - 1]}
-                            </div>
-
-                            <div style={{ display: "flex", gap: 4, marginTop: 6 }}>
-                              {[1, 2, 3, 4].map((step) => (
-                                <div
-                                  key={step}
-                                  style={{
-                                    flex: 1,
-                                    height: 6,
-                                    borderRadius: 999,
-                                    background: step <= currentStage ? "#ff5a1f" : "#e5e7eb",
-                                  }}
-                                />
-                              ))}
-                            </div>
-
-                            {pr.description && (
-                              <p
-                                style={{
-                                  fontSize: 12,
-                                  color: "#444",
-                                  marginTop: 8,
-                                  marginBottom: 4,
-                                }}
-                              >
-                                {pr.description}
-                              </p>
-                            )}
-
-                            {tasks.length > 0 && (
-                              <div style={{ marginTop: 8 }}>
-                                <div
-                                  style={{
-                                    fontSize: 11,
-                                    fontWeight: 700,
-                                    color: "#555",
-                                    marginBottom: 4,
-                                  }}
-                                >
-                                  Entregables:
-                                </div>
-                                <div style={{ display: "grid", gap: 4 }}>
-                                  {tasks.map((t: any) => (
-                                    <div
-                                      key={t.id}
-                                      style={{
-                                        fontSize: 12,
-                                        display: "flex",
-                                        alignItems: "center",
-                                        gap: 6,
-                                        color: t.done ? "#888" : "#222",
-                                        textDecoration: t.done ? "line-through" : "none",
-                                      }}
-                                    >
-                                      <span>{t.done ? "✅" : "⬜"}</span>
-                                      <span>{t.title}</span>
-                                    </div>
-                                  ))}
-                                </div>
-                              </div>
-                            )}
-
-                            {logs.length > 0 && (
-                              <div style={{ marginTop: 8 }}>
-                                <div
-                                  style={{
-                                    fontSize: 11,
-                                    fontWeight: 700,
-                                    color: "#555",
-                                    marginBottom: 4,
-                                  }}
-                                >
-                                  Últimos avances:
-                                </div>
-                                <div style={{ display: "grid", gap: 4 }}>
-                                  {logs.map((entry: any) => (
-                                    <div
-                                      key={entry.id}
-                                      style={{
-                                        background: "#f9fafb",
-                                        borderRadius: 6,
-                                        padding: "6px 8px",
-                                        fontSize: 11,
-                                      }}
-                                    >
-                                      <div style={{ color: "#777", fontSize: 10 }}>{entry.date}</div>
-                                      <div>{entry.text}</div>
-                                    </div>
-                                  ))}
-                                </div>
-                              </div>
-                            )}
-                          </div>
-                        );
-                      })
-                    )}
-                  </div>
-
-                  <div className="case-card" style={{ padding: 18 }}>
-                    <h3>Aprobación de publicaciones</h3>
-                    {publications.length === 0 ? (
-                      <p>No hay publicaciones pendientes por revisar.</p>
-                    ) : (
-                      publications.map((pub) => (
-                        <div
-                          key={pub.id}
-                          style={{ padding: "12px 0", borderBottom: "1px solid #eee" }}
-                        >
-                          <div
-                            style={{ display: "flex", justifyContent: "space-between", gap: 10 }}
-                          >
-                            <strong>{pub.title}</strong>
-                            <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                              <span style={{ fontSize: 12, fontWeight: 700 }}>{pub.status}</span>
-                              {(role as string) === "Vista Agencia" && (
-                                <button
-                                  type="button"
-                                  onClick={() => handleDeletePub(pub.id)}
-                                  style={{
-                                    fontSize: 11,
-                                    padding: "4px 8px",
-                                    borderRadius: 6,
-                                    border: "1px solid #fecaca",
-                                    background: "#fef2f2",
-                                    color: "#b91c1c",
-                                    cursor: "pointer",
-                                  }}
-                                >
-                                  Eliminar
-                                </button>
-                              )}
-                            </div>
-                          </div>
-
-                          {(pub as any).admin_comment && (
-                            <div
-                              style={{
-                                marginTop: 8,
-                                padding: "8px 10px",
-                                borderRadius: 6,
-                                background: "#eff6ff",
-                                border: "1px solid #bfdbfe",
-                                fontSize: 12,
-                                color: "#1e40af",
-                              }}
-                            >
-                              <strong>Nota de la agencia:</strong> {(pub as any).admin_comment}
-                            </div>
-                          )}
-
-                          {pub.copy && <p style={{ fontSize: 13 }}>{pub.copy}</p>}
-                          {pub.feedback && (
-                            <div
-                              style={{
-                                margin: "8px 0",
-                                padding: "8px 10px",
-                                borderRadius: 6,
-                                background: "#fff7ed",
-                                border: "1px solid #fdba74",
-                                fontSize: 13,
-                                color: "#9a3412",
-                              }}
-                            >
-                              <strong>Observación del cliente:</strong> {pub.feedback}
-                            </div>
-                          )}
-                          {pub.media_url && (
-                            <div
-                              style={{
-                                margin: "10px 0",
-                                borderRadius: 8,
-                                overflow: "hidden",
-                                border: "1px solid #eee",
-                                background: "#f8fafc",
-                              }}
-                            >
-                              {getYouTubeEmbedUrl(pub.media_url) ? (
-                                <iframe
-                                  src={getYouTubeEmbedUrl(pub.media_url)!}
-                                  title={pub.title || "Video de publicación"}
-                                  style={{
-                                    width: "100%",
-                                    aspectRatio: "16 / 9",
-                                    border: 0,
-                                    display: "block",
-                                  }}
-                                  allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-                                  allowFullScreen
-                                />
-                              ) : (
-                                <img
-                                  src={pub.media_url}
-                                  alt={pub.title || "Imagen de publicación"}
-                                  style={{
-                                    width: "100%",
-                                    maxHeight: 380,
-                                    objectFit: "contain",
-                                    display: "block",
-                                  }}
-                                />
-                              )}
-                            </div>
-                          )}
-                          <input
-                            placeholder="Comentario o ajuste (opcional)"
-                            value={feedbackDrafts[pub.id] ?? pub.feedback ?? ""}
-                            onChange={(e) =>
-                              setFeedbackDrafts({ ...feedbackDrafts, [pub.id]: e.target.value })
-                            }
-                            style={{
-                              width: "100%",
-                              padding: 8,
-                              margin: "8px 0",
-                              borderRadius: 6,
-                              border: "1px solid #ddd",
-                            }}
-                          />
-                          <div style={{ display: "flex", gap: 10 }}>
-                            <button
-                              type="button"
-                              className="primary"
-                              onClick={() => handlePublicationDecision(pub.id, "Aprobado")}
-                            >
-                              Aprobar <CheckCircle2 size={15} />
-                            </button>
-                            <button
-                              type="button"
-                              className="text-button"
-                              onClick={() =>
-                                handlePublicationDecision(pub.id, "Cambios solicitados")
-                              }
-                            >
-                              Solicitar cambios
-                            </button>
-                          </div>
-                        </div>
-                      ))
-                    )}
-                  </div>
-                </div>
-              )}
-            </section>
-          ) : (
-            <section className="placeholder">
-              <div className="eyebrow">
-                <span></span> ESPACIO NEXUS
-              </div>
-              <h1>{page}</h1>
-              <p>
-                Inicia sesión desde “Acceso Clientes / Agencia” para ver tus datos reales o administrar
-                la agencia.
-              </p>
-              <button className="primary" onClick={() => setPage("Portafolio")}>
-                Ir al portafolio <ArrowRight size={17} />
-              </button>
-            </section>
-          )}
-        </main>
-
-        <footer className="footer">
-          <span>
-            NEXUS <b>✳</b> <small>Impulsamos ideas, conectamos el éxito.</small>
-          </span>
-          <span>Hecho para conectar ideas con personas.</span>
-        </footer>
-      </div>
-
-      {login && (
-        <div className="login-overlay">
-          <form className="login-card" onSubmit={handleAuthSubmit}>
-            <button
-              type="button"
-              className="login-close"
-              onClick={() => setLogin(false)}
-              aria-label="Cerrar"
-            >
-              <X size={20} />
-            </button>
-
-            <div style={{ display: "flex", gap: 8, marginBottom: 12 }}>
-              <button
-                type="button"
-                className={authMode === "login" ? "primary" : "text-button"}
-                onClick={() => {
-                  setAuthMode("login");
-                  setAuthError("");
-                  setAuthNotice("");
-                }}
-              >
-                Iniciar sesión
-              </button>
-              <button
-                type="button"
-                className={authMode === "register" ? "primary" : "text-button"}
-                onClick={() => {
-                  setAuthMode("register");
-                  setAuthError("");
-                  setAuthNotice("");
-                }}
-              >
-                Crear cuenta
-              </button>
-            </div>
-
-            <h2>
-              {authMode === "login" ? "Acceso Clientes / Agencia" : "Crear cuenta en NEXUS"}
-            </h2>
-            <p>
-              {authMode === "login"
-                ? "Inicia sesión con tu cuenta de NEXUS."
-                : "Registra tu correo y contraseña para acceder al portal."}
-            </p>
-
-            <label>
-              Correo electrónico
-              <input
-                type="email"
-                autoComplete="email"
-                required
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-              />
-            </label>
-
-            <label>
-              Contraseña
-              <input
-                type="password"
-                autoComplete={authMode === "login" ? "current-password" : "new-password"}
-                minLength={6}
-                required
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-              />
-            </label>
-
-            {authNotice && <p>{authNotice}</p>}
-            {authError && <p role="alert">{authError}</p>}
-
-            <button className="primary" type="submit" disabled={submitting}>
-              {submitting
-                ? "Procesando..."
-                : authMode === "login"
-                ? "Iniciar sesión"
-                : "Crear cuenta"}{" "}
-              <ArrowRight size={16} />
-            </button>
-          </form>
-        </div>
-      )}
-
-      <nav className="mobile-nav">
-        {nav.slice(0, 5).map(({ name, icon: Icon }) => (
-          <button
-            key={name}
-            onClick={() => setPage(name)}
-            className={page === name ? "on" : ""}
-          >
-            <Icon size={19} />
-            <span>{name.replace("Mis ", "")}</span>
-          </button>
-        ))}
-      </nav>
-
-      <button
-        className="chat-fab"
-        aria-label="Abrir asistente"
-        onClick={() => setChat(!chat)}
-      >
-        {chat ? <X /> : <MessageCircle />}
-      </button>
-
-      {chat && (
-        <div className="chat-panel">
-          <div className="chat-head">
-            <div>
-              <Sparkles size={18} />
-              <strong>Asistente NEXUS AI</strong>
-            </div>
-            <button onClick={() => setChat(false)} aria-label="Cerrar">
-              <X size={18} />
-            </button>
-          </div>
-          <div className="chat-body">
-            {chatTab === "menu" && (
-              <>
-                <span className="chat-label">TU ALIADO DIGITAL</span>
-                <h3>¡Hola! ¿En qué podemos ayudarte?</h3>
-                <p>Cotiza un proyecto o agenda una asesoría gratuita.</p>
-                <button type="button" onClick={() => setChatTab("quote")}>
-                  Cotizar un servicio para mi negocio <ArrowRight size={15} />
-                </button>
-                <button type="button" onClick={() => setChatTab("book")}>
-                  Agendar una asesoría gratuita <ArrowRight size={15} />
-                </button>
-              </>
-            )}
-
-            {chatTab === "quote" && (
-              <>
-                <span className="chat-label">COTIZADOR NEXUS</span>
-                <h3>Estimación rápida</h3>
-                <select
-                  value={quoteService}
-                  onChange={(e) => setQuoteService(e.target.value)}
-                  style={{
-                    width: "100%",
-                    padding: 8,
-                    marginBottom: 8,
-                    borderRadius: 6,
-                    border: "1px solid #ddd",
-                  }}
-                >
-                  <option>Sitio Web Corporativo</option>
-                  <option>Gestión Mensual de Redes + Fanpages</option>
-                  <option>Campaña Integral + Landing</option>
-                </select>
-                <select
-                  value={quoteTier}
-                  onChange={(e) => setQuoteTier(e.target.value)}
-                  style={{
-                    width: "100%",
-                    padding: 8,
-                    marginBottom: 8,
-                    borderRadius: 6,
-                    border: "1px solid #ddd",
-                  }}
-                >
-                  <option>Esencial</option>
-                  <option>Crecimiento</option>
-                  <option>Escala</option>
-                </select>
-                <p>
-                  Estimado referencial: <strong>${estimatePrice()} USD</strong>
-                </p>
-                <button type="button" onClick={() => setChatTab("book")}>
-                  Reservar asesoría para cotizar a detalle <ArrowRight size={15} />
-                </button>
-                <button type="button" onClick={() => setChatTab("menu")}>
-                  Volver al menú
-                </button>
-              </>
-            )}
-
-            {chatTab === "book" && (
-              <form onSubmit={handleBookAppointment}>
-                <span className="chat-label">AGENDAR ASESORÍA</span>
-                <h3>Reserva tu espacio</h3>
-                <input
-                  required
-                  placeholder="Tu nombre"
-                  value={apptName}
-                  onChange={(e) => setApptName(e.target.value)}
-                  style={{
-                    width: "100%",
-                    padding: 8,
-                    marginBottom: 8,
-                    borderRadius: 6,
-                    border: "1px solid #ddd",
-                  }}
-                />
-                <input
-                  required
-                  placeholder="Teléfono o WhatsApp"
-                  value={apptPhone}
-                  onChange={(e) => setApptPhone(e.target.value)}
-                  style={{
-                    width: "100%",
-                    padding: 8,
-                    marginBottom: 8,
-                    borderRadius: 6,
-                    border: "1px solid #ddd",
-                  }}
-                />
-                <input
-                  required
-                  type="datetime-local"
-                  value={apptDate}
-                  onChange={(e) => setApptDate(e.target.value)}
-                  style={{
-                    width: "100%",
-                    padding: 8,
-                    marginBottom: 8,
-                    borderRadius: 6,
-                    border: "1px solid #ddd",
-                  }}
-                />
-                <button type="submit">
-                  Confirmar cita <ArrowRight size={15} />
-                </button>
-                <button type="button" onClick={() => setChatTab("menu")}>
-                  Volver al menú
-                </button>
-              </form>
-            )}
-          </div>
-        </div>
-      )}
-    </div>
-  );
-}
+                            {co.name
