@@ -3,12 +3,19 @@ import { useState, useEffect, useCallback } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import type { Session } from "@supabase/supabase-js";
 import {
-  ArrowDown,
-  ArrowRight,
-  ArrowUpRight,
-  BarChart3,
+  
   BriefcaseBusiness,
   CheckCircle2,
+  FileText,
+  Globe,
+  LayoutDashboard,
+  LayoutGrid,
+  MessageCircle,
+  PanelLeft,
+  Plus,
+  Receipt,
+  Sparkles,
+} from "lucide-react";
   Globe,
   LayoutDashboard,
   LayoutGrid,
@@ -84,10 +91,12 @@ const stages = [
 
 const nav = [
   { name: "Inicio", icon: LayoutDashboard },
-  { name: "Portafolio", icon: BriefcaseBusiness },
   { name: "Mis publicaciones", icon: LayoutGrid },
   { name: "Mis proyectos", icon: PanelLeft },
   { name: "Mis resultados", icon: BarChart3 },
+  { name: "Portafolio", icon: BriefcaseBusiness },
+  { name: "Documentos", icon: FileText },
+  { name: "Mentes Nexus", icon: Sparkles },
   { name: "Facturación", icon: Receipt },
   { name: "Pedir nuevo trabajo", icon: Plus },
 ];
@@ -943,9 +952,10 @@ const companyWhatsappMap = Object.fromEntries(companies.map((c) => [c.id, c.what
         <div className="brand">
           <img src={brand} alt="NEXUS: Impulsamos ideas, conectamos el éxito" crossOrigin="anonymous" />
         </div>
-        <div className="side-label">ESPACIO NEXUS</div>
-        <nav>
-          {nav.map(({ name, icon: Icon }) => (
+   <nav>
+        {nav
+          .filter((item) => role !== "Vista Agencia" || item.name !== "Pedir nuevo trabajo")
+          .map(({ name, icon: Icon }) => (
             <button
               key={name}
               className={page === name ? "side-link active" : "side-link"}
@@ -955,7 +965,7 @@ const companyWhatsappMap = Object.fromEntries(companies.map((c) => [c.id, c.what
               {name}
             </button>
           ))}
-        </nav>
+      </nav>
         <div className="side-bottom">
           <div className="side-help">
             <Sparkles size={20} />
@@ -1181,6 +1191,8 @@ const companyWhatsappMap = Object.fromEntries(companies.map((c) => [c.id, c.what
               <div className="eyebrow">
                 <span></span> PANEL ADMINISTRADOR NEXUS
               </div>
+              {page === "Inicio" && (
+  <>
               <h1>Gestión NEXUS — {page}</h1>
               <p>Administra clientes, portafolio, proyectos, publicaciones de aprobación, facturación y citas.</p>
 
@@ -1196,6 +1208,44 @@ const companyWhatsappMap = Object.fromEntries(companies.map((c) => [c.id, c.what
                 <div className="case-card" style={{ padding: 18 }}>
                   <strong>Citas Agendadas</strong>
                   <div style={{ fontSize: 28, fontWeight: 800, marginTop: 6 }}>{appointments.length}</div>
+                  </>
+)}
+
+{page === "Documentos" && (
+  <section>
+    <h1>Documentos</h1>
+    <p>Repositorio compartido de contratos, cotizaciones aprobadas y briefs.</p>
+    <div className="case-grid">
+      <div className="case-card" style={{ padding: 18 }}>
+        <strong>Contrato de servicios</strong>
+        <p>Vigente · PDF compartido</p>
+      </div>
+      <div className="case-card" style={{ padding: 18 }}>
+        <strong>Brief de campaña</strong>
+        <p>Actualizado por el equipo</p>
+      </div>
+    </div>
+  </section>
+)}
+
+{page === "Mentes Nexus" && (
+  <section>
+    <h1>Mentes Nexus</h1>
+    <p>Noticias, tendencias, datos curiosos y análisis del mundo del marketing.</p>
+    <div className="case-grid">
+      <article className="case-card" style={{ padding: 18 }}>
+        <span className="badge">Dato curioso</span>
+        <h3 style={{ marginTop: 8 }}>El gancho de los primeros 2 segundos</h3>
+        <p>Los videos cortos que cambian de plano o encuadre al inicio retienen más audiencia orgánica.</p>
+      </article>
+      <article className="case-card" style={{ padding: 18 }}>
+        <span className="badge">Tendencia</span>
+        <h3 style={{ marginTop: 8 }}>Búsqueda social antes que buscadores</h3>
+        <p>Cada vez más usuarios validan marcas y reseñas directamente en TikTok, Instagram y YouTube.</p>
+      </article>
+    </div>
+  </section>
+)}
                 </div>
               </div>
 <div className="case-card" style={{ padding: 18 }}>
