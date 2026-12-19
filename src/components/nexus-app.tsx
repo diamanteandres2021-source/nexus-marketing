@@ -15,16 +15,7 @@ import {
   Plus,
   Receipt,
   Sparkles,
-} from "lucide-react";
-  Globe,
-  LayoutDashboard,
-  LayoutGrid,
-  MessageCircle,
-  PanelLeft,
-  Plus,
-  Receipt,
-  Sparkles,
-  Trash2,
+Trash2,
   Users,
   X,
 } from "lucide-react";
