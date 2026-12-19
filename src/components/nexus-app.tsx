@@ -1199,9 +1199,7 @@ const companyWhatsappMap = Object.fromEntries(companies.map((c) => [c.id, c.what
                 <div className="case-card" style={{ padding: 18 }}>
                   <strong>Citas Agendadas</strong>
                   <div style={{ fontSize: 28, fontWeight: 800, marginTop: 6 }}>{appointments.length}</div>
-                  </>
-)}
-
+                  </div>
 {page === "Documentos" && (
   <section>
     <h1>Documentos</h1>
