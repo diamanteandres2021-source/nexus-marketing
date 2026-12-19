@@ -102,6 +102,8 @@ const nav = [
   { name: "Pedir nuevo trabajo", icon: Plus },
 ];
 
+type ReportObjective = "web_ventas" | "formulario_leads" | "whatsapp_conversaciones";
+
 type PortfolioCase = {
   id: string;
   name: string;
@@ -173,9 +175,14 @@ type CampaignReportItem = {
   company_id: string;
   title: string;
   period: string | null;
+  objective?: ReportObjective | null;
   reach: number | null;
   clicks: number | null;
   leads: number | null;
+  sales_count?: number | null;
+  revenue?: number | null;
+  conversations_count?: number | null;
+  cost_per_result?: number | null;
   spend: number | null;
   summary: string;
   status: "draft" | "published";
@@ -225,6 +232,12 @@ function formatBillingStatus(status: BillingItem["status"]) {
   if (status === "al_dia") return { label: "Al día", color: "#15803d", bg: "#dcfce7" };
   if (status === "vencido") return { label: "Vencido", color: "#b91c1c", bg: "#fee2e2" };
   return { label: "Pendiente", color: "#c2410c", bg: "#ffedd5" };
+}
+
+function objectiveLabel(obj?: ReportObjective | null) {
+  if (obj === "web_ventas") return "Web / Ventas";
+  if (obj === "whatsapp_conversaciones") return "WhatsApp / Conversaciones";
+  return "Formulario / Clientes potenciales";
 }
 
 export default function NexusApp() {
@@ -464,9 +477,13 @@ export default function NexusApp() {
     company_id: "",
     title: "",
     period: "",
+    objective: "formulario_leads" as ReportObjective,
     reach: "",
     clicks: "",
     leads: "",
+    sales_count: "",
+    revenue: "",
+    conversations_count: "",
     spend: "",
     summary: "",
   });
@@ -824,14 +841,36 @@ export default function NexusApp() {
         });
       }
 
+      const spendNum = reportForm.spend ? Number(reportForm.spend) : null;
+      const salesNum = reportForm.sales_count ? Number(reportForm.sales_count) : null;
+      const leadsNum = reportForm.leads ? Number(reportForm.leads) : null;
+      const convNum = reportForm.conversations_count ? Number(reportForm.conversations_count) : null;
+
+      const primaryCount =
+        reportForm.objective === "web_ventas"
+          ? salesNum
+          : reportForm.objective === "whatsapp_conversaciones"
+          ? convNum
+          : leadsNum;
+
+      const computedCostPerResult =
+        spendNum && primaryCount && primaryCount > 0
+          ? Number((spendNum / primaryCount).toFixed(2))
+          : null;
+
       const payload = {
         company_id: targetCompanyId,
         title: reportForm.title.trim(),
         period: reportForm.period.trim() || null,
+        objective: reportForm.objective,
         reach: reportForm.reach ? Number(reportForm.reach) : null,
         clicks: reportForm.clicks ? Number(reportForm.clicks) : null,
-        leads: reportForm.leads ? Number(reportForm.leads) : null,
-        spend: reportForm.spend ? Number(reportForm.spend) : null,
+        leads: leadsNum,
+        sales_count: salesNum,
+        revenue: reportForm.revenue ? Number(reportForm.revenue) : null,
+        conversations_count: convNum,
+        cost_per_result: computedCostPerResult,
+        spend: spendNum,
         summary: reportForm.summary.trim(),
         status: targetStatus,
         attachments: uploadedAttachments,
@@ -850,6 +889,9 @@ export default function NexusApp() {
         reach: "",
         clicks: "",
         leads: "",
+        sales_count: "",
+        revenue: "",
+        conversations_count: "",
         spend: "",
         summary: "",
       }));
@@ -1279,6 +1321,36 @@ export default function NexusApp() {
   const renderReportCard = (rep: CampaignReportItem, isAdminView: boolean) => {
     const attachments = Array.isArray(rep.attachments) ? rep.attachments : [];
     const clientLabel = companyNameMap[rep.company_id] || "Cliente NEXUS";
+    const obj: ReportObjective = rep.objective || "formulario_leads";
+
+    const primaryMetric =
+      obj === "web_ventas"
+        ? {
+            label: "Ventas",
+            value: rep.sales_count != null ? Number(rep.sales_count).toLocaleString() : "—",
+          }
+        : obj === "whatsapp_conversaciones"
+        ? {
+            label: "Conversaciones",
+            value:
+              rep.conversations_count != null
+                ? Number(rep.conversations_count).toLocaleString()
+                : "—",
+          }
+        : {
+            label: "Clientes potenciales",
+            value: rep.leads != null ? Number(rep.leads).toLocaleString() : "—",
+          };
+
+    const roas =
+      obj === "web_ventas" && rep.revenue && rep.spend && Number(rep.spend) > 0
+        ? `${(Number(rep.revenue) / Number(rep.spend)).toFixed(2)}x`
+        : null;
+
+    const costPerResult =
+      rep.cost_per_result != null
+        ? `$${Number(rep.cost_per_result).toLocaleString()}`
+        : null;
 
     return (
       <article key={rep.id} className="case-card" style={{ padding: 20 }}>
@@ -1293,7 +1365,7 @@ export default function NexusApp() {
         >
           <div>
             <div style={{ fontSize: 11, fontWeight: 700, color: "#ff5a1f", letterSpacing: 0.4 }}>
-              REPORTE OFICIAL · NEXUS AGENCY
+              REPORTE OFICIAL · NEXUS AGENCY · {objectiveLabel(obj).toUpperCase()}
             </div>
             <h3 style={{ marginTop: 4 }}>{rep.title}</h3>
             <div style={{ fontSize: 12, color: "#666" }}>
@@ -1320,7 +1392,7 @@ export default function NexusApp() {
         <div
           style={{
             display: "grid",
-            gridTemplateColumns: "repeat(auto-fit, minmax(120px, 1fr))",
+            gridTemplateColumns: "repeat(auto-fit, minmax(125px, 1fr))",
             gap: 10,
             margin: "14px 0",
           }}
@@ -1337,11 +1409,9 @@ export default function NexusApp() {
               {rep.clicks != null ? Number(rep.clicks).toLocaleString() : "—"}
             </div>
           </div>
-          <div style={{ background: "#f8fafc", border: "1px solid #e5e7eb", borderRadius: 8, padding: 10 }}>
-            <div style={{ fontSize: 11, color: "#666" }}>Leads / Resultados</div>
-            <div style={{ fontSize: 18, fontWeight: 800 }}>
-              {rep.leads != null ? Number(rep.leads).toLocaleString() : "—"}
-            </div>
+          <div style={{ background: "#fff7ed", border: "1px solid #fdba74", borderRadius: 8, padding: 10 }}>
+            <div style={{ fontSize: 11, color: "#c2410c", fontWeight: 700 }}>{primaryMetric.label}</div>
+            <div style={{ fontSize: 18, fontWeight: 800, color: "#9a3412" }}>{primaryMetric.value}</div>
           </div>
           <div style={{ background: "#f8fafc", border: "1px solid #e5e7eb", borderRadius: 8, padding: 10 }}>
             <div style={{ fontSize: 11, color: "#666" }}>Inversión</div>
@@ -1349,6 +1419,21 @@ export default function NexusApp() {
               {rep.spend != null ? `$${Number(rep.spend).toLocaleString()}` : "—"}
             </div>
           </div>
+          {obj === "web_ventas" && (
+            <div style={{ background: "#f0fdf4", border: "1px solid #bbf7d0", borderRadius: 8, padding: 10 }}>
+              <div style={{ fontSize: 11, color: "#15803d" }}>Ingresos / ROAS</div>
+              <div style={{ fontSize: 16, fontWeight: 800, color: "#166534" }}>
+                {rep.revenue != null ? `$${Number(rep.revenue).toLocaleString()}` : "—"}
+                {roas ? ` · ${roas}` : ""}
+              </div>
+            </div>
+          )}
+          {costPerResult && (
+            <div style={{ background: "#f8fafc", border: "1px solid #e5e7eb", borderRadius: 8, padding: 10 }}>
+              <div style={{ fontSize: 11, color: "#666" }}>Costo / resultado</div>
+              <div style={{ fontSize: 16, fontWeight: 800 }}>{costPerResult}</div>
+            </div>
+          )}
         </div>
 
         <div
@@ -1425,7 +1510,7 @@ export default function NexusApp() {
         )}
 
         {isAdminView && (
-          <div style={{ display: "flex", gap: 10, marginTop: 14, flexWrap: "wrap" }}>
+          <div style={{ display: "flex", gap: 10, marginTop: 14, flexWrap: "wrap", alignItems: "center" }}>
             <button
               type="button"
               className={rep.status === "published" ? "text-button" : "primary"}
@@ -2647,7 +2732,7 @@ export default function NexusApp() {
                     <div
                       style={{
                         display: "grid",
-                        gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))",
+                        gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))",
                         gap: 10,
                         marginTop: 10,
                       }}
@@ -2664,6 +2749,20 @@ export default function NexusApp() {
                             {co.name}
                           </option>
                         ))}
+                      </select>
+                      <select
+                        value={reportForm.objective}
+                        onChange={(e) =>
+                          setReportForm({
+                            ...reportForm,
+                            objective: e.target.value as ReportObjective,
+                          })
+                        }
+                        style={{ padding: 10, borderRadius: 6, border: "1px solid #ddd" }}
+                      >
+                        <option value="formulario_leads">Objetivo: Formulario (Clientes potenciales)</option>
+                        <option value="web_ventas">Objetivo: Web (Ventas e ingresos)</option>
+                        <option value="whatsapp_conversaciones">Objetivo: WhatsApp (Conversaciones)</option>
                       </select>
                       <input
                         placeholder="Título (ej. Rendimiento Meta Ads — Diciembre)"
@@ -2689,6 +2788,8 @@ export default function NexusApp() {
                     >
                       <input
                         type="number"
+                        min={0}
+                        autoComplete="off"
                         placeholder="Alcance"
                         value={reportForm.reach}
                         onChange={(e) => setReportForm({ ...reportForm, reach: e.target.value })}
@@ -2696,20 +2797,65 @@ export default function NexusApp() {
                       />
                       <input
                         type="number"
+                        min={0}
+                        autoComplete="off"
                         placeholder="Clics"
                         value={reportForm.clicks}
                         onChange={(e) => setReportForm({ ...reportForm, clicks: e.target.value })}
                         style={{ padding: 10, borderRadius: 6, border: "1px solid #ddd" }}
                       />
+                      {reportForm.objective === "web_ventas" && (
+                        <>
+                          <input
+                            type="number"
+                            min={0}
+                            autoComplete="off"
+                            placeholder="Ventas"
+                            value={reportForm.sales_count}
+                            onChange={(e) =>
+                              setReportForm({ ...reportForm, sales_count: e.target.value })
+                            }
+                            style={{ padding: 10, borderRadius: 6, border: "1px solid #ddd" }}
+                          />
+                          <input
+                            type="number"
+                            min={0}
+                            autoComplete="off"
+                            placeholder="Ingresos ($)"
+                            value={reportForm.revenue}
+                            onChange={(e) => setReportForm({ ...reportForm, revenue: e.target.value })}
+                            style={{ padding: 10, borderRadius: 6, border: "1px solid #ddd" }}
+                          />
+                        </>
+                      )}
+                      {reportForm.objective === "formulario_leads" && (
+                        <input
+                          type="number"
+                          min={0}
+                          autoComplete="off"
+                          placeholder="Clientes potenciales (Leads)"
+                          value={reportForm.leads}
+                          onChange={(e) => setReportForm({ ...reportForm, leads: e.target.value })}
+                          style={{ padding: 10, borderRadius: 6, border: "1px solid #ddd" }}
+                        />
+                      )}
+                      {reportForm.objective === "whatsapp_conversaciones" && (
+                        <input
+                          type="number"
+                          min={0}
+                          autoComplete="off"
+                          placeholder="Conversaciones iniciadas"
+                          value={reportForm.conversations_count}
+                          onChange={(e) =>
+                            setReportForm({ ...reportForm, conversations_count: e.target.value })
+                          }
+                          style={{ padding: 10, borderRadius: 6, border: "1px solid #ddd" }}
+                        />
+                      )}
                       <input
                         type="number"
-                        placeholder="Leads / Resultados"
-                        value={reportForm.leads}
-                        onChange={(e) => setReportForm({ ...reportForm, leads: e.target.value })}
-                        style={{ padding: 10, borderRadius: 6, border: "1px solid #ddd" }}
-                      />
-                      <input
-                        type="number"
+                        min={0}
+                        autoComplete="off"
                         placeholder="Inversión ($)"
                         value={reportForm.spend}
                         onChange={(e) => setReportForm({ ...reportForm, spend: e.target.value })}
@@ -2759,12 +2905,25 @@ export default function NexusApp() {
                       )}
                     </div>
 
-                    <div style={{ display: "flex", gap: 10, marginTop: 14, flexWrap: "wrap" }}>
+                    <div
+                      style={{
+                        display: "flex",
+                        gap: 10,
+                        marginTop: 14,
+                        flexWrap: "wrap",
+                        alignItems: "center",
+                      }}
+                    >
                       <button
                         type="button"
                         className="text-button"
                         disabled={savingReport}
                         onClick={() => handleSaveReport("draft")}
+                        style={{
+                          border: "1px solid #d1d5db",
+                          borderRadius: 8,
+                          padding: "8px 14px",
+                        }}
                       >
                         {savingReport ? "Guardando..." : "Guardar borrador"}
                       </button>
