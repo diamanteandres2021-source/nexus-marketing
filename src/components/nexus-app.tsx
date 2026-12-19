@@ -3,7 +3,7 @@ import { useState, useEffect, useCallback } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import type { Session } from "@supabase/supabase-js";
 import {
-  
+  BarChart3,
   BriefcaseBusiness,
   CheckCircle2,
   FileText,
