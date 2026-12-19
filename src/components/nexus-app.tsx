@@ -1,5 +1,5 @@
 "use client";
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useMemo } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import type { Session } from "@supabase/supabase-js";
 import {
@@ -10,6 +10,8 @@ import {
   BriefcaseBusiness,
   Calendar,
   CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
   Eye,
   FileText,
   Globe,
@@ -146,6 +148,7 @@ type AppointmentItem = {
   name: string;
   phone: string;
   scheduled_at: string;
+  status?: "pendiente" | "confirmada" | string | null;
 };
 type BillingItem = {
   id: string;
@@ -163,6 +166,15 @@ type DocumentItem = {
   file_path: string;
   file_url: string;
   uploaded_by: string | null;
+  created_at: string;
+};
+type NexusPostItem = {
+  id: string;
+  tag: string;
+  title: string;
+  body: string;
+  image_url: string | null;
+  image_path: string | null;
   created_at: string;
 };
 type ReportAttachment = {
@@ -228,6 +240,28 @@ function buildWhatsAppReminderUrl(
   return `${baseUrl}?text=${encodeURIComponent(message)}`;
 }
 
+function buildAppointmentWhatsAppUrl(ap: AppointmentItem) {
+  const fechaTexto = new Date(ap.scheduled_at).toLocaleString("es-CO", {
+    dateStyle: "long",
+    timeStyle: "short",
+  });
+  const message =
+    `¡Hola *${ap.name}*! Te saludamos desde *NEXUS*.\n\n` +
+    `Te confirmamos que tu asesoría quedó *programada* para el *${fechaTexto}*.\n\n` +
+    `Si necesitas reprogramarla, respóndenos por este medio. ¡Nos vemos pronto!`;
+  const phone = normalizeWhatsAppPhone(ap.phone);
+  const baseUrl = phone ? `https://wa.me/${phone}` : "https://wa.me/";
+  return `${baseUrl}?text=${encodeURIComponent(message)}`;
+}
+
+function toDateKey(dateInput: Date | string) {
+  const d = typeof dateInput === "string" ? new Date(dateInput) : dateInput;
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${y}-${m}-${day}`;
+}
+
 function formatBillingStatus(status: BillingItem["status"]) {
   if (status === "al_dia") return { label: "Al día", color: "#15803d", bg: "#dcfce7" };
   if (status === "vencido") return { label: "Vencido", color: "#b91c1c", bg: "#fee2e2" };
@@ -257,6 +291,76 @@ export default function NexusApp() {
   const [adminDrafts, setAdminDrafts] = useState<Record<string, string>>({});
   const [brokenMediaIds, setBrokenMediaIds] = useState<Record<string, boolean>>({});
   const [lightboxImage, setLightboxImage] = useState<{ url: string; title: string } | null>(null);
+
+  // Calendar state for Citas
+  const [calendarMonth, setCalendarMonth] = useState(() => {
+    const now = new Date();
+    return new Date(now.getFullYear(), now.getMonth(), 1);
+  });
+  const [selectedCalendarDay, setSelectedCalendarDay] = useState<string | null>(null);
+
+  // Auth
+  const [session, setSession] = useState<Session | null>(null);
+  const [login, setLogin] = useState(false);
+  const [authMode, setAuthMode] = useState<"login" | "register">("login");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [authError, setAuthError] = useState("");
+  const [authNotice, setAuthNotice] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+
+  // Data
+  const [cases, setCases] = useState<PortfolioCase[]>(fallbackCases);
+  const [companies, setCompanies] = useState<CompanyItem[]>([]);
+  const [projects, setProjects] = useState<ProjectItem[]>([]);
+  const [publications, setPublications] = useState<PublicationItem[]>([]);
+  const [appointments, setAppointments] = useState<AppointmentItem[]>([]);
+  const [billingItems, setBillingItems] = useState<BillingItem[]>([]);
+  const [documents, setDocuments] = useState<DocumentItem[]>([]);
+  const [reports, setReports] = useState<CampaignReportItem[]>([]);
+  const [nexusPosts, setNexusPosts] = useState<NexusPostItem[]>([]);
+
+  // Mentes Nexus form & unread alert
+  const [newPostForm, setNewPostForm] = useState({
+    tag: "Dato curioso",
+    title: "",
+    body: "",
+  });
+  const [newPostImage, setNewPostImage] = useState<File | null>(null);
+  const [savingPost, setSavingPost] = useState(false);
+  const [lastSeenMentesAt, setLastSeenMentesAt] = useState<string | null>(null);
+
+  const mentesStorageKey = useMemo(() => {
+    const id = session?.user?.id || companyId || "anon";
+    return `nexus_mentes_last_seen_${id}`;
+  }, [session?.user?.id, companyId]);
+
+  useEffect(() => {
+    try {
+      setLastSeenMentesAt(localStorage.getItem(mentesStorageKey));
+    } catch {
+      setLastSeenMentesAt(null);
+    }
+  }, [mentesStorageKey]);
+
+  const unreadMentesCount = useMemo(() => {
+    if (role !== "Vista Cliente" || nexusPosts.length === 0) return 0;
+    if (!lastSeenMentesAt) return nexusPosts.length;
+    const seenTs = new Date(lastSeenMentesAt).getTime();
+    return nexusPosts.filter((p) => new Date(p.created_at).getTime() > seenTs).length;
+  }, [role, nexusPosts, lastSeenMentesAt]);
+
+  useEffect(() => {
+    if (page === "Mentes Nexus" && role === "Vista Cliente" && nexusPosts.length > 0) {
+      const latest = nexusPosts[0].created_at;
+      setLastSeenMentesAt(latest);
+      try {
+        localStorage.setItem(mentesStorageKey, latest);
+      } catch {
+        // ignore storage errors
+      }
+    }
+  }, [page, role, nexusPosts, mentesStorageKey]);
 
   useEffect(() => {
     if (selectedProject) {
@@ -452,26 +556,6 @@ export default function NexusApp() {
     setSelectedProject((prev: any) => (prev ? { ...prev, checklist: nextTasks } : null));
   }
 
-  // Auth
-  const [session, setSession] = useState<Session | null>(null);
-  const [login, setLogin] = useState(false);
-  const [authMode, setAuthMode] = useState<"login" | "register">("login");
-  const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
-  const [authError, setAuthError] = useState("");
-  const [authNotice, setAuthNotice] = useState("");
-  const [submitting, setSubmitting] = useState(false);
-
-  // Data
-  const [cases, setCases] = useState<PortfolioCase[]>(fallbackCases);
-  const [companies, setCompanies] = useState<CompanyItem[]>([]);
-  const [projects, setProjects] = useState<ProjectItem[]>([]);
-  const [publications, setPublications] = useState<PublicationItem[]>([]);
-  const [appointments, setAppointments] = useState<AppointmentItem[]>([]);
-  const [billingItems, setBillingItems] = useState<BillingItem[]>([]);
-  const [documents, setDocuments] = useState<DocumentItem[]>([]);
-  const [reports, setReports] = useState<CampaignReportItem[]>([]);
-
   // Campaign Reports (Manual Admin -> Client NEXUS branded)
   const [reportForm, setReportForm] = useState({
     company_id: "",
@@ -539,9 +623,9 @@ export default function NexusApp() {
     payment_link: "",
   });
 
-  // Chat quote & booking
+  // Chat quote & booking (sin precios exactos, Básico, campañas a WhatsApp con/sin bot)
   const [quoteService, setQuoteService] = useState("Sitio Web Corporativo");
-  const [quoteTier, setQuoteTier] = useState("Crecimiento");
+  const [quoteTier, setQuoteTier] = useState("Básico");
   const [apptName, setApptName] = useState("");
   const [apptPhone, setApptPhone] = useState("");
   const [apptDate, setApptDate] = useState("");
@@ -559,7 +643,7 @@ export default function NexusApp() {
   const loadWorkspaceData = useCallback(
     async (activeRole: string, activeCompanyId: string | null) => {
       if (activeRole === "Vista Agencia") {
-        const [coRes, prRes, puRes, apRes, biRes, doRes, repRes] = await Promise.all([
+        const [coRes, prRes, puRes, apRes, biRes, doRes, repRes, mpRes] = await Promise.all([
           supabase
             .from("companies")
             .select("id, name, whatsapp, client_email")
@@ -571,6 +655,10 @@ export default function NexusApp() {
           supabase.from("documents").select("*").order("created_at", { ascending: false }),
           supabase
             .from("campaign_reports")
+            .select("*")
+            .order("created_at", { ascending: false }),
+          supabase
+            .from("nexus_posts")
             .select("*")
             .order("created_at", { ascending: false }),
         ]);
@@ -591,8 +679,9 @@ export default function NexusApp() {
         if (!biRes.error && biRes.data) setBillingItems(biRes.data);
         if (!doRes.error && doRes.data) setDocuments(doRes.data);
         if (!repRes.error && repRes.data) setReports(repRes.data as CampaignReportItem[]);
+        if (!mpRes.error && mpRes.data) setNexusPosts(mpRes.data as NexusPostItem[]);
       } else if (activeRole === "Vista Cliente" && activeCompanyId) {
-        const [coRes, prRes, puRes, biRes, doRes, repRes] = await Promise.all([
+        const [coRes, prRes, puRes, biRes, doRes, repRes, mpRes] = await Promise.all([
           supabase
             .from("companies")
             .select("id, name, whatsapp, client_email")
@@ -623,6 +712,10 @@ export default function NexusApp() {
             .eq("company_id", activeCompanyId)
             .eq("status", "published")
             .order("created_at", { ascending: false }),
+          supabase
+            .from("nexus_posts")
+            .select("*")
+            .order("created_at", { ascending: false }),
         ]);
         if (coRes.data) setCompanies(coRes.data);
 
@@ -652,6 +745,7 @@ export default function NexusApp() {
         if (!biRes.error && biRes.data) setBillingItems(biRes.data);
         if (!doRes.error && doRes.data) setDocuments(doRes.data);
         if (!repRes.error && repRes.data) setReports(repRes.data as CampaignReportItem[]);
+        if (!mpRes.error && mpRes.data) setNexusPosts(mpRes.data as NexusPostItem[]);
       }
     },
     [session?.user?.email]
@@ -794,6 +888,81 @@ export default function NexusApp() {
     } finally {
       setSubmitting(false);
     }
+  }
+
+  async function handleCreateNexusPost(e: React.FormEvent) {
+    e.preventDefault();
+    if (!newPostForm.title.trim() || !newPostForm.body.trim()) {
+      setStatusMsg("Completa el título y el texto de la publicación en Mentes Nexus.");
+      return;
+    }
+
+    setSavingPost(true);
+    try {
+      let imageUrl: string | null = null;
+      let imagePath: string | null = null;
+
+      if (newPostImage) {
+        const safeName = newPostImage.name
+          .toLowerCase()
+          .replace(/[^a-z0-9._-]/g, "-")
+          .replace(/-+/g, "-");
+        const path = `mentes-nexus/${Date.now()}-${safeName}`;
+
+        const { error: uploadError } = await supabase.storage
+          .from("report-assets")
+          .upload(path, newPostImage, {
+            contentType: newPostImage.type || "image/png",
+            upsert: false,
+          });
+
+        if (uploadError) {
+          setStatusMsg("Error subiendo imagen de Mentes Nexus: " + uploadError.message);
+          return;
+        }
+
+        const { data: pubData } = supabase.storage.from("report-assets").getPublicUrl(path);
+        imageUrl = pubData.publicUrl;
+        imagePath = path;
+      }
+
+      const { error } = await supabase.from("nexus_posts").insert({
+        tag: newPostForm.tag,
+        title: newPostForm.title.trim(),
+        body: newPostForm.body.trim(),
+        image_url: imageUrl,
+        image_path: imagePath,
+      });
+
+      if (error) {
+        setStatusMsg("Error guardando en Mentes Nexus: " + error.message);
+        return;
+      }
+
+      setNewPostForm({ tag: "Dato curioso", title: "", body: "" });
+      setNewPostImage(null);
+      setStatusMsg("Publicación añadida a Mentes Nexus. Los clientes verán la alerta de novedad.");
+      await loadWorkspaceData(role, companyId);
+    } finally {
+      setSavingPost(false);
+    }
+  }
+
+  async function handleDeleteNexusPost(post: NexusPostItem) {
+    if (!window.confirm(`¿Eliminar la publicación "${post.title}" de Mentes Nexus?`)) return;
+
+    if (post.image_path) {
+      await supabase.storage.from("report-assets").remove([post.image_path]);
+    }
+
+    const { error } = await supabase.from("nexus_posts").delete().eq("id", post.id);
+    if (error) {
+      setStatusMsg("Error al eliminar publicación: " + error.message);
+      return;
+    }
+
+    setNexusPosts((prev) => prev.filter((p) => p.id !== post.id));
+    setStatusMsg("Publicación eliminada de Mentes Nexus.");
   }
 
   async function handleSaveReport(targetStatus: "draft" | "published") {
@@ -1172,6 +1341,23 @@ export default function NexusApp() {
     await loadWorkspaceData(role, companyId);
   }
 
+  async function handleConfirmAppointment(ap: AppointmentItem) {
+    const { error } = await supabase
+      .from("appointments")
+      .update({ status: "confirmada" })
+      .eq("id", ap.id);
+
+    if (error) {
+      setStatusMsg("No se pudo confirmar la cita en Supabase: " + error.message);
+      return;
+    }
+
+    setAppointments((prev) =>
+      prev.map((item) => (item.id === ap.id ? { ...item, status: "confirmada" } : item))
+    );
+    setStatusMsg(`Cita de ${ap.name} marcada como confirmada.`);
+  }
+
   async function handleDeleteAppointment(id: string) {
     if (!window.confirm("¿Eliminar esta cita agendada?")) return;
     const { error } = await supabase.from("appointments").delete().eq("id", id);
@@ -1284,6 +1470,7 @@ export default function NexusApp() {
       name: apptName.trim(),
       phone: apptPhone.trim(),
       scheduled_at: new Date(apptDate).toISOString(),
+      status: "pendiente",
     });
     if (error) {
       setStatusMsg("Error Supabase: " + error.message);
@@ -1299,17 +1486,6 @@ export default function NexusApp() {
     }
   }
 
-  const estimatePrice = () => {
-    const base =
-      quoteService === "Sitio Web Corporativo"
-        ? 950
-        : quoteService === "Gestión Mensual de Redes + Fanpages"
-        ? 650
-        : 1400;
-    const mult = quoteTier === "Esencial" ? 1 : quoteTier === "Crecimiento" ? 1.35 : 1.8;
-    return Math.round(base * mult);
-  };
-
   const companyNameMap = Object.fromEntries(companies.map((c) => [c.id, c.name]));
   const companyWhatsappMap = Object.fromEntries(companies.map((c) => [c.id, c.whatsapp]));
 
@@ -1317,6 +1493,126 @@ export default function NexusApp() {
     reportFilterCompany === "all"
       ? reports
       : reports.filter((r) => r.company_id === reportFilterCompany);
+
+  // Calendar calculations
+  const appointmentsByDay = useMemo(() => {
+    const map: Record<string, AppointmentItem[]> = {};
+    for (const ap of appointments) {
+      const key = toDateKey(ap.scheduled_at);
+      if (!map[key]) map[key] = [];
+      map[key].push(ap);
+    }
+    return map;
+  }, [appointments]);
+
+  const calendarGridDays = useMemo(() => {
+    const year = calendarMonth.getFullYear();
+    const month = calendarMonth.getMonth();
+    const firstDay = new Date(year, month, 1);
+    const startWeekday = (firstDay.getDay() + 6) % 7; // Lunes = 0
+    const daysInMonth = new Date(year, month + 1, 0).getDate();
+    const cells: Array<Date | null> = [];
+    for (let i = 0; i < startWeekday; i++) cells.push(null);
+    for (let d = 1; d <= daysInMonth; d++) cells.push(new Date(year, month, d));
+    return cells;
+  }, [calendarMonth]);
+
+  const visibleAppointments = selectedCalendarDay
+    ? appointmentsByDay[selectedCalendarDay] || []
+    : appointments;
+
+  const renderMentesNexusPosts = (isAdminView: boolean) => {
+    if (nexusPosts.length === 0) {
+      return (
+        <div className="case-grid">
+          <article className="case-card" style={{ padding: 18 }}>
+            <span className="badge">Dato curioso</span>
+            <h3 style={{ marginTop: 8 }}>El gancho de los primeros 2 segundos</h3>
+            <p>
+              Los videos cortos que cambian de plano o encuadre al inicio retienen más
+              audiencia orgánica.
+            </p>
+          </article>
+          <article className="case-card" style={{ padding: 18 }}>
+            <span className="badge">Tendencia</span>
+            <h3 style={{ marginTop: 8 }}>Búsqueda social antes que buscadores</h3>
+            <p>
+              Cada vez más usuarios validan marcas y reseñas directamente en TikTok, Instagram y
+              YouTube.
+            </p>
+          </article>
+        </div>
+      );
+    }
+
+    return (
+      <div className="case-grid">
+        {nexusPosts.map((post) => (
+          <article key={post.id} className="case-card" style={{ padding: 18 }}>
+            <div
+              style={{
+                display: "flex",
+                justifyContent: "space-between",
+                alignItems: "center",
+                gap: 8,
+              }}
+            >
+              <span className="badge">{post.tag}</span>
+              <span style={{ fontSize: 11, color: "#666" }}>
+                {new Date(post.created_at).toLocaleDateString("es-CO")}
+              </span>
+            </div>
+            {post.image_url && (
+              <button
+                type="button"
+                onClick={() => setLightboxImage({ url: post.image_url!, title: post.title })}
+                style={{
+                  width: "100%",
+                  padding: 0,
+                  marginTop: 10,
+                  border: "1px solid #e5e7eb",
+                  borderRadius: 8,
+                  overflow: "hidden",
+                  background: "#f9fafb",
+                  cursor: "pointer",
+                }}
+              >
+                <img
+                  src={post.image_url}
+                  alt={post.title}
+                  style={{ width: "100%", height: 180, objectFit: "cover", display: "block" }}
+                />
+              </button>
+            )}
+            <h3 style={{ marginTop: 10 }}>{post.title}</h3>
+            <p style={{ whiteSpace: "pre-line", fontSize: 13, lineHeight: 1.5 }}>{post.body}</p>
+            {isAdminView && (
+              <div style={{ marginTop: 10 }}>
+                <button
+                  type="button"
+                  onClick={() => handleDeleteNexusPost(post)}
+                  style={{
+                    background: "#fef2f2",
+                    color: "#b91c1c",
+                    border: "1px solid #fecaca",
+                    borderRadius: 8,
+                    padding: "6px 12px",
+                    fontSize: 12,
+                    cursor: "pointer",
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: 6,
+                  }}
+                >
+                  <Trash2 size={14} /> Eliminar publicación
+                </button>
+              </div>
+            )}
+          </article>
+        ))}
+      </div>
+    );
+  };
 
   const renderReportCard = (rep: CampaignReportItem, isAdminView: boolean) => {
     const attachments = Array.isArray(rep.attachments) ? rep.attachments : [];
@@ -1863,16 +2159,41 @@ export default function NexusApp() {
               if (role !== "Vista Agencia" && item.name === "Citas") return false;
               return true;
             })
-            .map(({ name, icon: Icon }) => (
-              <button
-                key={name}
-                className={page === name ? "side-link active" : "side-link"}
-                onClick={() => setPage(name)}
-              >
-                <Icon size={18} />
-                {name}
-              </button>
-            ))}
+            .map(({ name, icon: Icon }) => {
+              const showBadge = name === "Mentes Nexus" && unreadMentesCount > 0;
+              return (
+                <button
+                  key={name}
+                  className={page === name ? "side-link active" : "side-link"}
+                  onClick={() => setPage(name)}
+                  style={{ justifyContent: "space-between" }}
+                >
+                  <span style={{ display: "inline-flex", alignItems: "center", gap: 10 }}>
+                    <Icon size={18} />
+                    {name}
+                  </span>
+                  {showBadge && (
+                    <span
+                      style={{
+                        background: "#ff5a1f",
+                        color: "#fff",
+                        borderRadius: 999,
+                        fontSize: 11,
+                        fontWeight: 800,
+                        minWidth: 18,
+                        height: 18,
+                        padding: "0 5px",
+                        display: "inline-flex",
+                        alignItems: "center",
+                        justifyContent: "center",
+                      }}
+                    >
+                      {unreadMentesCount}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
         </nav>
         <div className="side-bottom">
           <div className="side-help">
@@ -3127,24 +3448,83 @@ export default function NexusApp() {
                 <section>
                   <h1>Mentes Nexus</h1>
                   <p>Noticias, tendencias, datos curiosos y análisis del mundo del marketing.</p>
-                  <div className="case-grid">
-                    <article className="case-card" style={{ padding: 18 }}>
-                      <span className="badge">Dato curioso</span>
-                      <h3 style={{ marginTop: 8 }}>El gancho de los primeros 2 segundos</h3>
-                      <p>
-                        Los videos cortos que cambian de plano o encuadre al inicio retienen más
-                        audiencia orgánica.
-                      </p>
-                    </article>
-                    <article className="case-card" style={{ padding: 18 }}>
-                      <span className="badge">Tendencia</span>
-                      <h3 style={{ marginTop: 8 }}>Búsqueda social antes que buscadores</h3>
-                      <p>
-                        Cada vez más usuarios validan marcas y reseñas directamente en TikTok, Instagram y
-                        YouTube.
-                      </p>
-                    </article>
-                  </div>
+
+                  <form
+                    className="case-card"
+                    style={{ padding: 20, marginBottom: 22, maxWidth: 720 }}
+                    onSubmit={handleCreateNexusPost}
+                  >
+                    <h3>Publicar nueva cápsula en Mentes Nexus</h3>
+                    <div
+                      style={{
+                        display: "grid",
+                        gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))",
+                        gap: 10,
+                        marginTop: 10,
+                      }}
+                    >
+                      <select
+                        value={newPostForm.tag}
+                        onChange={(e) => setNewPostForm({ ...newPostForm, tag: e.target.value })}
+                        style={{ padding: 10, borderRadius: 6, border: "1px solid #ddd" }}
+                      >
+                        <option value="Dato curioso">Dato curioso</option>
+                        <option value="Tendencia">Tendencia</option>
+                        <option value="Noticia">Noticia</option>
+                        <option value="Análisis">Análisis</option>
+                      </select>
+                      <input
+                        placeholder="Título de la publicación"
+                        value={newPostForm.title}
+                        onChange={(e) => setNewPostForm({ ...newPostForm, title: e.target.value })}
+                        style={{ padding: 10, borderRadius: 6, border: "1px solid #ddd" }}
+                      />
+                    </div>
+                    <textarea
+                      rows={4}
+                      placeholder="Escribe el texto, idea o resumen para tus clientes..."
+                      value={newPostForm.body}
+                      onChange={(e) => setNewPostForm({ ...newPostForm, body: e.target.value })}
+                      style={{
+                        width: "100%",
+                        padding: 10,
+                        marginTop: 10,
+                        borderRadius: 6,
+                        border: "1px solid #ddd",
+                      }}
+                    />
+                    <div style={{ marginTop: 10 }}>
+                      <label
+                        style={{
+                          display: "inline-flex",
+                          alignItems: "center",
+                          gap: 8,
+                          fontSize: 13,
+                          fontWeight: 600,
+                          color: "#333",
+                        }}
+                      >
+                        <ImagePlus size={16} /> Imagen (opcional)
+                      </label>
+                      <input
+                        key={newPostImage ? newPostImage.name : "empty-mentes-img"}
+                        type="file"
+                        accept="image/*"
+                        onChange={(e) => setNewPostImage(e.target.files?.[0] ?? null)}
+                        style={{ display: "block", marginTop: 6 }}
+                      />
+                    </div>
+                    <button
+                      type="submit"
+                      className="primary"
+                      disabled={savingPost}
+                      style={{ marginTop: 12 }}
+                    >
+                      {savingPost ? "Publicando..." : "Publicar en Mentes Nexus"} <Plus size={16} />
+                    </button>
+                  </form>
+
+                  {renderMentesNexusPosts(true)}
                 </section>
               )}
 
@@ -3327,41 +3707,231 @@ export default function NexusApp() {
               )}
 
               {page === "Citas" && (
-                <div className="case-card" style={{ padding: 18 }}>
-                  <h3>Citas agendadas</h3>
-                  {appointments.length === 0 ? (
-                    <p style={{ fontSize: 13 }}>Aún no hay citas agendadas.</p>
-                  ) : (
-                    appointments.map((ap) => (
-                      <div
-                        key={ap.id}
-                        style={{
-                          display: "flex",
-                          justifyContent: "space-between",
-                          alignItems: "center",
-                          gap: 12,
-                          padding: "12px 0",
-                          borderBottom: "1px solid #eee",
-                          fontSize: 13,
-                        }}
+                <div className="case-grid">
+                  <div className="case-card" style={{ padding: 18 }}>
+                    <div
+                      style={{
+                        display: "flex",
+                        justifyContent: "space-between",
+                        alignItems: "center",
+                        marginBottom: 12,
+                      }}
+                    >
+                      <button
+                        type="button"
+                        className="text-button"
+                        onClick={() =>
+                          setCalendarMonth(
+                            (prev) => new Date(prev.getFullYear(), prev.getMonth() - 1, 1)
+                          )
+                        }
+                        aria-label="Mes anterior"
                       >
-                        <div>
-                          <strong>{ap.name}</strong> · {ap.phone}
-                          <div style={{ fontSize: 12, color: "#666" }}>
-                            {new Date(ap.scheduled_at).toLocaleString("es-CO")}
+                        <ChevronLeft size={18} />
+                      </button>
+                      <strong style={{ textTransform: "capitalize" }}>
+                        {calendarMonth.toLocaleDateString("es-CO", {
+                          month: "long",
+                          year: "numeric",
+                        })}
+                      </strong>
+                      <button
+                        type="button"
+                        className="text-button"
+                        onClick={() =>
+                          setCalendarMonth(
+                            (prev) => new Date(prev.getFullYear(), prev.getMonth() + 1, 1)
+                          )
+                        }
+                        aria-label="Mes siguiente"
+                      >
+                        <ChevronRight size={18} />
+                      </button>
+                    </div>
+
+                    <div
+                      style={{
+                        display: "grid",
+                        gridTemplateColumns: "repeat(7, 1fr)",
+                        gap: 6,
+                        textAlign: "center",
+                        fontSize: 11,
+                        fontWeight: 700,
+                        color: "#6b7280",
+                        marginBottom: 6,
+                      }}
+                    >
+                      {["L", "M", "M", "J", "V", "S", "D"].map((d, i) => (
+                        <div key={i}>{d}</div>
+                      ))}
+                    </div>
+
+                    <div
+                      style={{
+                        display: "grid",
+                        gridTemplateColumns: "repeat(7, 1fr)",
+                        gap: 6,
+                      }}
+                    >
+                      {calendarGridDays.map((day, idx) => {
+                        if (!day) return <div key={`empty-${idx}`} />;
+                        const key = toDateKey(day);
+                        const dayAppts = appointmentsByDay[key] || [];
+                        const hasAppt = dayAppts.length > 0;
+                        const isSelected = selectedCalendarDay === key;
+                        return (
+                          <button
+                            key={key}
+                            type="button"
+                            onClick={() => setSelectedCalendarDay(isSelected ? null : key)}
+                            style={{
+                              height: 40,
+                              borderRadius: 8,
+                              border: isSelected
+                                ? "2px solid #ff5a1f"
+                                : hasAppt
+                                ? "1px solid #fdba74"
+                                : "1px solid #e5e7eb",
+                              background: isSelected
+                                ? "#fff7ed"
+                                : hasAppt
+                                ? "#ffedd5"
+                                : "#fff",
+                              color: hasAppt ? "#9a3412" : "#1f2937",
+                              fontWeight: hasAppt || isSelected ? 800 : 500,
+                              cursor: "pointer",
+                              position: "relative",
+                            }}
+                          >
+                            {day.getDate()}
+                            {hasAppt && (
+                              <span
+                                style={{
+                                  position: "absolute",
+                                  bottom: 3,
+                                  left: "50%",
+                                  transform: "translateX(-50%)",
+                                  width: 5,
+                                  height: 5,
+                                  borderRadius: 999,
+                                  background: "#ff5a1f",
+                                }}
+                              />
+                            )}
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    {selectedCalendarDay && (
+                      <button
+                        type="button"
+                        className="text-button"
+                        style={{ marginTop: 12, fontSize: 12 }}
+                        onClick={() => setSelectedCalendarDay(null)}
+                      >
+                        Ver todas las citas
+                      </button>
+                    )}
+                  </div>
+
+                  <div className="case-card" style={{ padding: 18, gridColumn: "span 2" }}>
+                    <h3>
+                      {selectedCalendarDay
+                        ? `Citas del ${selectedCalendarDay}`
+                        : "Citas agendadas"}
+                    </h3>
+                    {visibleAppointments.length === 0 ? (
+                      <p style={{ fontSize: 13 }}>Aún no hay citas agendadas para esta selección.</p>
+                    ) : (
+                      visibleAppointments.map((ap) => {
+                        const isConfirmed = ap.status === "confirmada";
+                        return (
+                          <div
+                            key={ap.id}
+                            style={{
+                              display: "flex",
+                              justifyContent: "space-between",
+                              alignItems: "center",
+                              flexWrap: "wrap",
+                              gap: 12,
+                              padding: "12px 0",
+                              borderBottom: "1px solid #eee",
+                              fontSize: 13,
+                            }}
+                          >
+                            <div>
+                              <strong>{ap.name}</strong> · {ap.phone}
+                              <div style={{ fontSize: 12, color: "#666" }}>
+                                {new Date(ap.scheduled_at).toLocaleString("es-CO")}
+                              </div>
+                            </div>
+                            <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                              <span
+                                style={{
+                                  fontSize: 11,
+                                  fontWeight: 700,
+                                  padding: "4px 10px",
+                                  borderRadius: 999,
+                                  background: isConfirmed ? "#dcfce7" : "#fef3c7",
+                                  color: isConfirmed ? "#15803d" : "#92400e",
+                                }}
+                              >
+                                {isConfirmed ? "Confirmada" : "Pendiente"}
+                              </span>
+                              {!isConfirmed && (
+                                <button
+                                  type="button"
+                                  className="primary"
+                                  style={{ padding: "6px 10px", fontSize: 12 }}
+                                  onClick={() => handleConfirmAppointment(ap)}
+                                >
+                                  Confirmar <CheckCircle2 size={14} />
+                                </button>
+                              )}
+                              <a
+                                href={buildAppointmentWhatsAppUrl(ap)}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="text-button"
+                                style={{
+                                  display: "inline-flex",
+                                  alignItems: "center",
+                                  gap: 4,
+                                  textDecoration: "none",
+                                  border: "1px solid #d1d5db",
+                                  borderRadius: 8,
+                                  padding: "6px 10px",
+                                  fontSize: 12,
+                                }}
+                              >
+                                Avisar WhatsApp <MessageCircle size={14} />
+                              </a>
+                              <button
+                                type="button"
+                                onClick={() => handleDeleteAppointment(ap.id)}
+                                aria-label={`Eliminar cita de ${ap.name}`}
+                                style={{
+                                  background: "#fef2f2",
+                                  color: "#b91c1c",
+                                  border: "1px solid #fecaca",
+                                  borderRadius: 8,
+                                  padding: "6px 10px",
+                                  fontSize: 12,
+                                  cursor: "pointer",
+                                  display: "inline-flex",
+                                  alignItems: "center",
+                                  gap: 4,
+                                }}
+                              >
+                                <Trash2 size={14} /> Eliminar
+                              </button>
+                            </div>
                           </div>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => handleDeleteAppointment(ap.id)}
-                          aria-label={`Eliminar cita de ${ap.name}`}
-                          style={{ background: "none", border: 0, color: "#b91c1c", cursor: "pointer" }}
-                        >
-                          <Trash2 size={16} />
-                        </button>
-                      </div>
-                    ))
-                  )}
+                        );
+                      })
+                    )}
+                  </div>
                 </div>
               )}
             </section>
@@ -3474,26 +4044,7 @@ export default function NexusApp() {
 
               {page === "Documentos" && renderDocumentsListCard()}
 
-              {page === "Mentes Nexus" && (
-                <div className="case-grid">
-                  <article className="case-card" style={{ padding: 18 }}>
-                    <span className="badge">Dato curioso</span>
-                    <h3 style={{ marginTop: 8 }}>El gancho de los primeros 2 segundos</h3>
-                    <p>
-                      Los videos cortos que cambian de plano o encuadre al inicio retienen más audiencia
-                      orgánica.
-                    </p>
-                  </article>
-                  <article className="case-card" style={{ padding: 18 }}>
-                    <span className="badge">Tendencia</span>
-                    <h3 style={{ marginTop: 8 }}>Búsqueda social antes que buscadores</h3>
-                    <p>
-                      Cada vez más usuarios validan marcas y reseñas directamente en TikTok, Instagram y
-                      YouTube.
-                    </p>
-                  </article>
-                </div>
-              )}
+              {page === "Mentes Nexus" && renderMentesNexusPosts(false)}
 
               {page === "Pedir nuevo trabajo" && (
                 <form
@@ -3757,16 +4308,33 @@ export default function NexusApp() {
       )}
 
       <nav className="mobile-nav">
-        {nav.slice(0, 5).map(({ name, icon: Icon }) => (
-          <button
-            key={name}
-            onClick={() => setPage(name)}
-            className={page === name ? "on" : ""}
-          >
-            <Icon size={19} />
-            <span>{name.replace("Mis ", "")}</span>
-          </button>
-        ))}
+        {nav.slice(0, 5).map(({ name, icon: Icon }) => {
+          const showBadge = name === "Mentes Nexus" && unreadMentesCount > 0;
+          return (
+            <button
+              key={name}
+              onClick={() => setPage(name)}
+              className={page === name ? "on" : ""}
+              style={{ position: "relative" }}
+            >
+              <Icon size={19} />
+              <span>{name.replace("Mis ", "")}</span>
+              {showBadge && (
+                <span
+                  style={{
+                    position: "absolute",
+                    top: 4,
+                    right: 12,
+                    width: 8,
+                    height: 8,
+                    borderRadius: 999,
+                    background: "#ff5a1f",
+                  }}
+                />
+              )}
+            </button>
+          );
+        })}
       </nav>
 
       <button
@@ -3793,7 +4361,7 @@ export default function NexusApp() {
               <>
                 <span className="chat-label">TU ALIADO DIGITAL</span>
                 <h3>¡Hola! ¿En qué podemos ayudarte?</h3>
-                <p>Cotiza un proyecto o agenda una asesoría gratuita.</p>
+                <p>Cuéntanos qué necesitas o agenda una asesoría gratuita.</p>
                 <button type="button" onClick={() => setChatTab("quote")}>
                   Cotizar un servicio para mi negocio <ArrowRight size={15} />
                 </button>
@@ -3821,6 +4389,8 @@ export default function NexusApp() {
                   <option>Sitio Web Corporativo</option>
                   <option>Gestión Mensual de Redes + Fanpages</option>
                   <option>Campaña Integral + Landing</option>
+                  <option>Campaña a WhatsApp (sin automatización)</option>
+                  <option>Campaña a WhatsApp (con automatización / bot)</option>
                 </select>
                 <select
                   value={quoteTier}
@@ -3833,12 +4403,14 @@ export default function NexusApp() {
                     border: "1px solid #ddd",
                   }}
                 >
-                  <option>Esencial</option>
+                  <option>Básico</option>
                   <option>Crecimiento</option>
                   <option>Escala</option>
                 </select>
-                <p>
-                  Estimado referencial: <strong>${estimatePrice()} USD</strong>
+                <p style={{ fontSize: 13, lineHeight: 1.45 }}>
+                  Preparamos una propuesta a medida para{" "}
+                  <strong>{quoteService}</strong> (nivel <strong>{quoteTier}</strong>) según los
+                  objetivos de tu negocio.
                 </p>
                 <button type="button" onClick={() => setChatTab("book")}>
                   Reservar asesoría para cotizar a detalle <ArrowRight size={15} />
