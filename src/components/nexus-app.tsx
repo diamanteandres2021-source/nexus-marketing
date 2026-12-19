@@ -1238,8 +1238,7 @@ const companyWhatsappMap = Object.fromEntries(companies.map((c) => [c.id, c.what
     </div>
   </section>
 )}
-                </div>
-             
+{page === "Inicio" && (            
 <div className="case-card" style={{ padding: 18 }}>
                <form onSubmit={handleCreateCompany}>
                 
