@@ -10,14 +10,17 @@ import {
   BriefcaseBusiness,
   Calendar,
   CheckCircle2,
+  Eye,
   FileText,
   Globe,
+  ImagePlus,
   LayoutDashboard,
   LayoutGrid,
   MessageCircle,
   PanelLeft,
   Plus,
   Receipt,
+  Send,
   Sparkles,
   Trash2,
   Users,
@@ -160,6 +163,25 @@ type DocumentItem = {
   uploaded_by: string | null;
   created_at: string;
 };
+type ReportAttachment = {
+  name: string;
+  path: string;
+  url: string;
+};
+type CampaignReportItem = {
+  id: string;
+  company_id: string;
+  title: string;
+  period: string | null;
+  reach: number | null;
+  clicks: number | null;
+  leads: number | null;
+  spend: number | null;
+  summary: string;
+  status: "draft" | "published";
+  attachments: ReportAttachment[] | null;
+  created_at: string;
+};
 
 function isNexusAdmin(email?: string | null) {
   return (email ?? "").trim().toLowerCase() === ADMIN_EMAIL;
@@ -221,6 +243,7 @@ export default function NexusApp() {
   const [isSavingProject, setIsSavingProject] = useState(false);
   const [adminDrafts, setAdminDrafts] = useState<Record<string, string>>({});
   const [brokenMediaIds, setBrokenMediaIds] = useState<Record<string, boolean>>({});
+  const [lightboxImage, setLightboxImage] = useState<{ url: string; title: string } | null>(null);
 
   useEffect(() => {
     if (selectedProject) {
@@ -434,6 +457,22 @@ export default function NexusApp() {
   const [appointments, setAppointments] = useState<AppointmentItem[]>([]);
   const [billingItems, setBillingItems] = useState<BillingItem[]>([]);
   const [documents, setDocuments] = useState<DocumentItem[]>([]);
+  const [reports, setReports] = useState<CampaignReportItem[]>([]);
+
+  // Campaign Reports (Manual Admin -> Client NEXUS branded)
+  const [reportForm, setReportForm] = useState({
+    company_id: "",
+    title: "",
+    period: "",
+    reach: "",
+    clicks: "",
+    leads: "",
+    spend: "",
+    summary: "",
+  });
+  const [reportFiles, setReportFiles] = useState<File[]>([]);
+  const [savingReport, setSavingReport] = useState(false);
+  const [reportFilterCompany, setReportFilterCompany] = useState<string>("all");
 
   // Documents upload state
   const [docCompanyId, setDocCompanyId] = useState("");
@@ -503,7 +542,7 @@ export default function NexusApp() {
   const loadWorkspaceData = useCallback(
     async (activeRole: string, activeCompanyId: string | null) => {
       if (activeRole === "Vista Agencia") {
-        const [coRes, prRes, puRes, apRes, biRes, doRes] = await Promise.all([
+        const [coRes, prRes, puRes, apRes, biRes, doRes, repRes] = await Promise.all([
           supabase
             .from("companies")
             .select("id, name, whatsapp, client_email")
@@ -513,6 +552,10 @@ export default function NexusApp() {
           supabase.from("appointments").select("*").order("scheduled_at", { ascending: true }),
           supabase.from("billing").select("*").order("due_date", { ascending: true }),
           supabase.from("documents").select("*").order("created_at", { ascending: false }),
+          supabase
+            .from("campaign_reports")
+            .select("*")
+            .order("created_at", { ascending: false }),
         ]);
         if (coRes.data) {
           setCompanies(coRes.data);
@@ -521,6 +564,7 @@ export default function NexusApp() {
             setNewProject((prev) => ({ ...prev, company_id: prev.company_id || firstId }));
             setNewPub((prev) => ({ ...prev, company_id: prev.company_id || firstId }));
             setNewBilling((prev) => ({ ...prev, company_id: prev.company_id || firstId }));
+            setReportForm((prev) => ({ ...prev, company_id: prev.company_id || firstId }));
             setDocCompanyId((prev) => prev || firstId);
           }
         }
@@ -529,8 +573,9 @@ export default function NexusApp() {
         if (apRes.data) setAppointments(apRes.data);
         if (!biRes.error && biRes.data) setBillingItems(biRes.data);
         if (!doRes.error && doRes.data) setDocuments(doRes.data);
+        if (!repRes.error && repRes.data) setReports(repRes.data as CampaignReportItem[]);
       } else if (activeRole === "Vista Cliente" && activeCompanyId) {
-        const [coRes, prRes, puRes, biRes, doRes] = await Promise.all([
+        const [coRes, prRes, puRes, biRes, doRes, repRes] = await Promise.all([
           supabase
             .from("companies")
             .select("id, name, whatsapp, client_email")
@@ -554,6 +599,12 @@ export default function NexusApp() {
             .from("documents")
             .select("*")
             .eq("company_id", activeCompanyId)
+            .order("created_at", { ascending: false }),
+          supabase
+            .from("campaign_reports")
+            .select("*")
+            .eq("company_id", activeCompanyId)
+            .eq("status", "published")
             .order("created_at", { ascending: false }),
         ]);
         if (coRes.data) setCompanies(coRes.data);
@@ -583,6 +634,7 @@ export default function NexusApp() {
         if (puRes.data) setPublications(puRes.data);
         if (!biRes.error && biRes.data) setBillingItems(biRes.data);
         if (!doRes.error && doRes.data) setDocuments(doRes.data);
+        if (!repRes.error && repRes.data) setReports(repRes.data as CampaignReportItem[]);
       }
     },
     [session?.user?.email]
@@ -725,6 +777,131 @@ export default function NexusApp() {
     } finally {
       setSubmitting(false);
     }
+  }
+
+  async function handleSaveReport(targetStatus: "draft" | "published") {
+    const targetCompanyId = reportForm.company_id || companies[0]?.id;
+    if (!targetCompanyId) {
+      setStatusMsg("Selecciona una empresa cliente antes de guardar el reporte.");
+      return;
+    }
+    if (!reportForm.title.trim() || !reportForm.summary.trim()) {
+      setStatusMsg("Completa el título y el resumen ejecutivo de NEXUS.");
+      return;
+    }
+
+    setSavingReport(true);
+    try {
+      const uploadedAttachments: ReportAttachment[] = [];
+
+      for (const file of reportFiles) {
+        const safeName = file.name
+          .toLowerCase()
+          .replace(/[^a-z0-9._-]/g, "-")
+          .replace(/-+/g, "-");
+        const filePath = `${targetCompanyId}/${Date.now()}-${safeName}`;
+
+        const { error: uploadError } = await supabase.storage
+          .from("report-assets")
+          .upload(filePath, file, {
+            contentType: file.type || "image/png",
+            upsert: false,
+          });
+
+        if (uploadError) {
+          setStatusMsg("Error subiendo captura: " + uploadError.message);
+          return;
+        }
+
+        const { data: pubData } = supabase.storage
+          .from("report-assets")
+          .getPublicUrl(filePath);
+
+        uploadedAttachments.push({
+          name: file.name,
+          path: filePath,
+          url: pubData.publicUrl,
+        });
+      }
+
+      const payload = {
+        company_id: targetCompanyId,
+        title: reportForm.title.trim(),
+        period: reportForm.period.trim() || null,
+        reach: reportForm.reach ? Number(reportForm.reach) : null,
+        clicks: reportForm.clicks ? Number(reportForm.clicks) : null,
+        leads: reportForm.leads ? Number(reportForm.leads) : null,
+        spend: reportForm.spend ? Number(reportForm.spend) : null,
+        summary: reportForm.summary.trim(),
+        status: targetStatus,
+        attachments: uploadedAttachments,
+      };
+
+      const { error } = await supabase.from("campaign_reports").insert(payload);
+      if (error) {
+        setStatusMsg("Error guardando reporte en Supabase: " + error.message);
+        return;
+      }
+
+      setReportForm((prev) => ({
+        ...prev,
+        title: "",
+        period: "",
+        reach: "",
+        clicks: "",
+        leads: "",
+        spend: "",
+        summary: "",
+      }));
+      setReportFiles([]);
+      setStatusMsg(
+        targetStatus === "published"
+          ? "Reporte publicado en Mis resultados del cliente bajo la marca NEXUS."
+          : "Reporte guardado como borrador."
+      );
+      await loadWorkspaceData(role, companyId);
+    } finally {
+      setSavingReport(false);
+    }
+  }
+
+  async function handleToggleReportStatus(rep: CampaignReportItem) {
+    const nextStatus: "draft" | "published" =
+      rep.status === "published" ? "draft" : "published";
+    const { error } = await supabase
+      .from("campaign_reports")
+      .update({ status: nextStatus })
+      .eq("id", rep.id);
+
+    if (error) {
+      setStatusMsg("Error actualizando estado: " + error.message);
+      return;
+    }
+
+    setStatusMsg(
+      nextStatus === "published"
+        ? `Reporte "${rep.title}" publicado para el cliente.`
+        : `Reporte "${rep.title}" movido a borrador.`
+    );
+    await loadWorkspaceData(role, companyId);
+  }
+
+  async function handleDeleteReport(rep: CampaignReportItem) {
+    if (!window.confirm(`¿Eliminar el reporte "${rep.title}"?`)) return;
+
+    const paths = (rep.attachments || []).map((a) => a.path).filter(Boolean);
+    if (paths.length > 0) {
+      await supabase.storage.from("report-assets").remove(paths);
+    }
+
+    const { error } = await supabase.from("campaign_reports").delete().eq("id", rep.id);
+    if (error) {
+      setStatusMsg("Error al eliminar reporte: " + error.message);
+      return;
+    }
+
+    setReports((prev) => prev.filter((r) => r.id !== rep.id));
+    setStatusMsg("Reporte eliminado.");
   }
 
   async function handlePublicationDecision(pubId: string, decision: "Aprobado" | "Cambios solicitados") {
@@ -1093,6 +1270,198 @@ export default function NexusApp() {
 
   const companyNameMap = Object.fromEntries(companies.map((c) => [c.id, c.name]));
   const companyWhatsappMap = Object.fromEntries(companies.map((c) => [c.id, c.whatsapp]));
+
+  const filteredAdminReports =
+    reportFilterCompany === "all"
+      ? reports
+      : reports.filter((r) => r.company_id === reportFilterCompany);
+
+  const renderReportCard = (rep: CampaignReportItem, isAdminView: boolean) => {
+    const attachments = Array.isArray(rep.attachments) ? rep.attachments : [];
+    const clientLabel = companyNameMap[rep.company_id] || "Cliente NEXUS";
+
+    return (
+      <article key={rep.id} className="case-card" style={{ padding: 20 }}>
+        <div
+          style={{
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "flex-start",
+            gap: 12,
+            flexWrap: "wrap",
+          }}
+        >
+          <div>
+            <div style={{ fontSize: 11, fontWeight: 700, color: "#ff5a1f", letterSpacing: 0.4 }}>
+              REPORTE OFICIAL · NEXUS AGENCY
+            </div>
+            <h3 style={{ marginTop: 4 }}>{rep.title}</h3>
+            <div style={{ fontSize: 12, color: "#666" }}>
+              {isAdminView ? `${clientLabel} · ` : ""}
+              {rep.period || new Date(rep.created_at).toLocaleDateString("es-CO")}
+            </div>
+          </div>
+          {isAdminView && (
+            <span
+              style={{
+                fontSize: 12,
+                fontWeight: 700,
+                padding: "4px 10px",
+                borderRadius: 999,
+                background: rep.status === "published" ? "#dcfce7" : "#fef3c7",
+                color: rep.status === "published" ? "#15803d" : "#92400e",
+              }}
+            >
+              {rep.status === "published" ? "Publicado" : "Borrador"}
+            </span>
+          )}
+        </div>
+
+        <div
+          style={{
+            display: "grid",
+            gridTemplateColumns: "repeat(auto-fit, minmax(120px, 1fr))",
+            gap: 10,
+            margin: "14px 0",
+          }}
+        >
+          <div style={{ background: "#f8fafc", border: "1px solid #e5e7eb", borderRadius: 8, padding: 10 }}>
+            <div style={{ fontSize: 11, color: "#666" }}>Alcance</div>
+            <div style={{ fontSize: 18, fontWeight: 800 }}>
+              {rep.reach != null ? Number(rep.reach).toLocaleString() : "—"}
+            </div>
+          </div>
+          <div style={{ background: "#f8fafc", border: "1px solid #e5e7eb", borderRadius: 8, padding: 10 }}>
+            <div style={{ fontSize: 11, color: "#666" }}>Clics</div>
+            <div style={{ fontSize: 18, fontWeight: 800 }}>
+              {rep.clicks != null ? Number(rep.clicks).toLocaleString() : "—"}
+            </div>
+          </div>
+          <div style={{ background: "#f8fafc", border: "1px solid #e5e7eb", borderRadius: 8, padding: 10 }}>
+            <div style={{ fontSize: 11, color: "#666" }}>Leads / Resultados</div>
+            <div style={{ fontSize: 18, fontWeight: 800 }}>
+              {rep.leads != null ? Number(rep.leads).toLocaleString() : "—"}
+            </div>
+          </div>
+          <div style={{ background: "#f8fafc", border: "1px solid #e5e7eb", borderRadius: 8, padding: 10 }}>
+            <div style={{ fontSize: 11, color: "#666" }}>Inversión</div>
+            <div style={{ fontSize: 18, fontWeight: 800 }}>
+              {rep.spend != null ? `$${Number(rep.spend).toLocaleString()}` : "—"}
+            </div>
+          </div>
+        </div>
+
+        <div
+          style={{
+            background: "#fff7ed",
+            border: "1px solid #fed7aa",
+            borderRadius: 10,
+            padding: 14,
+            whiteSpace: "pre-line",
+            fontSize: 13,
+            lineHeight: 1.55,
+            color: "#1f2937",
+          }}
+        >
+          <strong style={{ display: "block", marginBottom: 6, color: "#c2410c" }}>
+            Análisis y recomendaciones — Equipo NEXUS
+          </strong>
+          {rep.summary}
+        </div>
+
+        {attachments.length > 0 && (
+          <div style={{ marginTop: 14 }}>
+            <div style={{ fontSize: 12, fontWeight: 700, color: "#444", marginBottom: 8 }}>
+              Capturas de campaña ({attachments.length})
+            </div>
+            <div
+              style={{
+                display: "grid",
+                gridTemplateColumns: "repeat(auto-fill, minmax(160px, 1fr))",
+                gap: 10,
+              }}
+            >
+              {attachments.map((att, idx) => (
+                <button
+                  key={`${att.path}-${idx}`}
+                  type="button"
+                  onClick={() => setLightboxImage({ url: att.url, title: att.name || rep.title })}
+                  style={{
+                    padding: 0,
+                    border: "1px solid #e5e7eb",
+                    borderRadius: 8,
+                    overflow: "hidden",
+                    background: "#f9fafb",
+                    cursor: "pointer",
+                    position: "relative",
+                  }}
+                >
+                  <img
+                    src={att.url}
+                    alt={att.name || `Captura ${idx + 1}`}
+                    style={{ width: "100%", height: 110, objectFit: "cover", display: "block" }}
+                  />
+                  <span
+                    style={{
+                      position: "absolute",
+                      bottom: 6,
+                      right: 6,
+                      background: "rgba(0,0,0,0.68)",
+                      color: "#fff",
+                      borderRadius: 6,
+                      padding: "3px 6px",
+                      fontSize: 11,
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: 4,
+                    }}
+                  >
+                    <Eye size={12} /> Ver
+                  </span>
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {isAdminView && (
+          <div style={{ display: "flex", gap: 10, marginTop: 14, flexWrap: "wrap" }}>
+            <button
+              type="button"
+              className={rep.status === "published" ? "text-button" : "primary"}
+              onClick={() => handleToggleReportStatus(rep)}
+            >
+              {rep.status === "published" ? (
+                "Mover a borrador"
+              ) : (
+                <>
+                  Publicar para cliente <Send size={14} />
+                </>
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={() => handleDeleteReport(rep)}
+              style={{
+                background: "#fef2f2",
+                color: "#b91c1c",
+                border: "1px solid #fecaca",
+                borderRadius: 8,
+                padding: "6px 12px",
+                fontSize: 12,
+                cursor: "pointer",
+                display: "inline-flex",
+                alignItems: "center",
+                gap: 6,
+              }}
+            >
+              <Trash2 size={14} /> Eliminar
+            </button>
+          </div>
+        )}
+      </article>
+    );
+  };
 
   const renderClientPublicationsCard = () => (
     <div className="case-card" style={{ padding: 18 }}>
@@ -2245,26 +2614,207 @@ export default function NexusApp() {
               )}
 
               {page === "Mis resultados" && (
-                <div className="case-grid">
-                  <div className="case-card" style={{ padding: 18 }}>
-                    <strong>Empresas activas</strong>
-                    <div style={{ fontSize: 28, fontWeight: 800, marginTop: 6 }}>
-                      {companies.length}
+                <>
+                  <h1>Reportes NEXUS para Clientes</h1>
+                  <p>
+                    Pega aquí el análisis generado en tu Claude, adjunta capturas de Business Ads y
+                    publícalo con identidad 100% NEXUS.
+                  </p>
+
+                  <div className="case-grid" style={{ marginBottom: 20 }}>
+                    <div className="case-card" style={{ padding: 18 }}>
+                      <strong>Reportes Publicados</strong>
+                      <div style={{ fontSize: 28, fontWeight: 800, marginTop: 6 }}>
+                        {reports.filter((r) => r.status === "published").length}
+                      </div>
+                    </div>
+                    <div className="case-card" style={{ padding: 18 }}>
+                      <strong>Borradores</strong>
+                      <div style={{ fontSize: 28, fontWeight: 800, marginTop: 6 }}>
+                        {reports.filter((r) => r.status === "draft").length}
+                      </div>
+                    </div>
+                    <div className="case-card" style={{ padding: 18 }}>
+                      <strong>Publicaciones Aprobadas</strong>
+                      <div style={{ fontSize: 28, fontWeight: 800, marginTop: 6 }}>
+                        {publications.filter((p) => p.status === "Aprobado").length}
+                      </div>
                     </div>
                   </div>
-                  <div className="case-card" style={{ padding: 18 }}>
-                    <strong>Publicaciones aprobadas</strong>
-                    <div style={{ fontSize: 28, fontWeight: 800, marginTop: 6 }}>
-                      {publications.filter((p) => p.status === "Aprobado").length}
+
+                  <div className="case-card" style={{ padding: 20, marginBottom: 24 }}>
+                    <h3>Crear reporte oficial NEXUS</h3>
+                    <div
+                      style={{
+                        display: "grid",
+                        gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))",
+                        gap: 10,
+                        marginTop: 10,
+                      }}
+                    >
+                      <select
+                        value={reportForm.company_id}
+                        onChange={(e) =>
+                          setReportForm({ ...reportForm, company_id: e.target.value })
+                        }
+                        style={{ padding: 10, borderRadius: 6, border: "1px solid #ddd" }}
+                      >
+                        {companies.map((co) => (
+                          <option key={co.id} value={co.id}>
+                            {co.name}
+                          </option>
+                        ))}
+                      </select>
+                      <input
+                        placeholder="Título (ej. Rendimiento Meta Ads — Diciembre)"
+                        value={reportForm.title}
+                        onChange={(e) => setReportForm({ ...reportForm, title: e.target.value })}
+                        style={{ padding: 10, borderRadius: 6, border: "1px solid #ddd" }}
+                      />
+                      <input
+                        placeholder="Periodo (ej. 1 al 19 Dic 2026)"
+                        value={reportForm.period}
+                        onChange={(e) => setReportForm({ ...reportForm, period: e.target.value })}
+                        style={{ padding: 10, borderRadius: 6, border: "1px solid #ddd" }}
+                      />
+                    </div>
+
+                    <div
+                      style={{
+                        display: "grid",
+                        gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))",
+                        gap: 10,
+                        marginTop: 10,
+                      }}
+                    >
+                      <input
+                        type="number"
+                        placeholder="Alcance"
+                        value={reportForm.reach}
+                        onChange={(e) => setReportForm({ ...reportForm, reach: e.target.value })}
+                        style={{ padding: 10, borderRadius: 6, border: "1px solid #ddd" }}
+                      />
+                      <input
+                        type="number"
+                        placeholder="Clics"
+                        value={reportForm.clicks}
+                        onChange={(e) => setReportForm({ ...reportForm, clicks: e.target.value })}
+                        style={{ padding: 10, borderRadius: 6, border: "1px solid #ddd" }}
+                      />
+                      <input
+                        type="number"
+                        placeholder="Leads / Resultados"
+                        value={reportForm.leads}
+                        onChange={(e) => setReportForm({ ...reportForm, leads: e.target.value })}
+                        style={{ padding: 10, borderRadius: 6, border: "1px solid #ddd" }}
+                      />
+                      <input
+                        type="number"
+                        placeholder="Inversión ($)"
+                        value={reportForm.spend}
+                        onChange={(e) => setReportForm({ ...reportForm, spend: e.target.value })}
+                        style={{ padding: 10, borderRadius: 6, border: "1px solid #ddd" }}
+                      />
+                    </div>
+
+                    <textarea
+                      rows={5}
+                      placeholder="Pega aquí el resumen ejecutivo y hallazgos de tu Claude (edítalo para que salga 100% con voz de NEXUS)..."
+                      value={reportForm.summary}
+                      onChange={(e) => setReportForm({ ...reportForm, summary: e.target.value })}
+                      style={{
+                        width: "100%",
+                        padding: 12,
+                        marginTop: 10,
+                        borderRadius: 6,
+                        border: "1px solid #ddd",
+                      }}
+                    />
+
+                    <div style={{ marginTop: 12 }}>
+                      <label
+                        style={{
+                          display: "inline-flex",
+                          alignItems: "center",
+                          gap: 8,
+                          fontSize: 13,
+                          fontWeight: 600,
+                          color: "#333",
+                        }}
+                      >
+                        <ImagePlus size={16} /> Capturas de Business Ads / Gráficas (opcional)
+                      </label>
+                      <input
+                        key={reportFiles.map((f) => f.name).join(",") || "empty-caps"}
+                        type="file"
+                        accept="image/*"
+                        multiple
+                        onChange={(e) => setReportFiles(Array.from(e.target.files || []))}
+                        style={{ display: "block", marginTop: 6 }}
+                      />
+                      {reportFiles.length > 0 && (
+                        <div style={{ fontSize: 12, color: "#666", marginTop: 4 }}>
+                          Seleccionadas: {reportFiles.map((f) => f.name).join(", ")}
+                        </div>
+                      )}
+                    </div>
+
+                    <div style={{ display: "flex", gap: 10, marginTop: 14, flexWrap: "wrap" }}>
+                      <button
+                        type="button"
+                        className="text-button"
+                        disabled={savingReport}
+                        onClick={() => handleSaveReport("draft")}
+                      >
+                        {savingReport ? "Guardando..." : "Guardar borrador"}
+                      </button>
+                      <button
+                        type="button"
+                        className="primary"
+                        disabled={savingReport}
+                        onClick={() => handleSaveReport("published")}
+                      >
+                        {savingReport ? "Publicando..." : "Publicar para el cliente"}{" "}
+                        <Send size={15} />
+                      </button>
                     </div>
                   </div>
-                  <div className="case-card" style={{ padding: 18 }}>
-                    <strong>Cambios solicitados</strong>
-                    <div style={{ fontSize: 28, fontWeight: 800, marginTop: 6 }}>
-                      {publications.filter((p) => p.status === "Cambios solicitados").length}
-                    </div>
+
+                  <div
+                    style={{
+                      display: "flex",
+                      justifyContent: "space-between",
+                      alignItems: "center",
+                      gap: 12,
+                      flexWrap: "wrap",
+                      marginBottom: 14,
+                    }}
+                  >
+                    <h3 style={{ margin: 0 }}>Historial de reportes</h3>
+                    <select
+                      value={reportFilterCompany}
+                      onChange={(e) => setReportFilterCompany(e.target.value)}
+                      style={{ padding: 8, borderRadius: 6, border: "1px solid #ddd" }}
+                    >
+                      <option value="all">Todas las empresas</option>
+                      {companies.map((co) => (
+                        <option key={co.id} value={co.id}>
+                          {co.name}
+                        </option>
+                      ))}
+                    </select>
                   </div>
-                </div>
+
+                  <div className="case-grid">
+                    {filteredAdminReports.length === 0 ? (
+                      <div className="case-card" style={{ padding: 18 }}>
+                        <p>No hay reportes creados para este filtro.</p>
+                      </div>
+                    ) : (
+                      filteredAdminReports.map((rep) => renderReportCard(rep, true))
+                    )}
+                  </div>
+                </>
               )}
 
               {page === "Portafolio" && (
@@ -2683,9 +3233,9 @@ export default function NexusApp() {
                       </div>
                     </div>
                     <div className="case-card" style={{ padding: 18 }}>
-                      <strong>Documentos PDF</strong>
+                      <strong>Reportes NEXUS</strong>
                       <div style={{ fontSize: 28, fontWeight: 800, marginTop: 6 }}>
-                        {documents.length}
+                        {reports.length}
                       </div>
                     </div>
                   </div>
@@ -2701,26 +3251,42 @@ export default function NexusApp() {
               {page === "Mis proyectos" && renderClientProjectsCard()}
 
               {page === "Mis resultados" && (
-                <div className="case-grid">
-                  <div className="case-card" style={{ padding: 18 }}>
-                    <strong>Publicaciones aprobadas</strong>
-                    <div style={{ fontSize: 28, fontWeight: 800, marginTop: 6 }}>
-                      {publications.filter((p) => p.status === "Aprobado").length}
+                <>
+                  <div className="case-grid" style={{ marginBottom: 20 }}>
+                    <div className="case-card" style={{ padding: 18 }}>
+                      <strong>Reportes Publicados</strong>
+                      <div style={{ fontSize: 28, fontWeight: 800, marginTop: 6 }}>
+                        {reports.length}
+                      </div>
+                    </div>
+                    <div className="case-card" style={{ padding: 18 }}>
+                      <strong>Publicaciones aprobadas</strong>
+                      <div style={{ fontSize: 28, fontWeight: 800, marginTop: 6 }}>
+                        {publications.filter((p) => p.status === "Aprobado").length}
+                      </div>
+                    </div>
+                    <div className="case-card" style={{ padding: 18 }}>
+                      <strong>Proyectos en curso</strong>
+                      <div style={{ fontSize: 28, fontWeight: 800, marginTop: 6 }}>
+                        {projects.filter((p) => (p.stage || 1) < 4).length}
+                      </div>
                     </div>
                   </div>
-                  <div className="case-card" style={{ padding: 18 }}>
-                    <strong>Cambios solicitados</strong>
-                    <div style={{ fontSize: 28, fontWeight: 800, marginTop: 6 }}>
-                      {publications.filter((p) => p.status === "Cambios solicitados").length}
-                    </div>
+
+                  <div className="case-grid">
+                    {reports.length === 0 ? (
+                      <div className="case-card" style={{ padding: 20 }}>
+                        <h3>Informes oficiales NEXUS</h3>
+                        <p>
+                          Aún no hay reportes publicados para tu cuenta. Cuando el equipo NEXUS
+                          publique tu próximo balance, aparecerá aquí.
+                        </p>
+                      </div>
+                    ) : (
+                      reports.map((rep) => renderReportCard(rep, false))
+                    )}
                   </div>
-                  <div className="case-card" style={{ padding: 18 }}>
-                    <strong>Proyectos en curso</strong>
-                    <div style={{ fontSize: 28, fontWeight: 800, marginTop: 6 }}>
-                      {projects.filter((p) => (p.stage || 1) < 4).length}
-                    </div>
-                  </div>
-                </div>
+                </>
               )}
 
               {page === "Portafolio" && (
@@ -2902,6 +3468,50 @@ export default function NexusApp() {
           <span>Hecho para conectar ideas con personas.</span>
         </footer>
       </div>
+
+      {lightboxImage && (
+        <div
+          className="login-overlay"
+          onClick={() => setLightboxImage(null)}
+          style={{ zIndex: 999 }}
+        >
+          <div
+            className="login-card"
+            onClick={(e) => e.stopPropagation()}
+            style={{ maxWidth: 820, width: "92%", padding: 16 }}
+          >
+            <div
+              style={{
+                display: "flex",
+                justifyContent: "space-between",
+                alignItems: "center",
+                marginBottom: 10,
+              }}
+            >
+              <strong style={{ fontSize: 14 }}>{lightboxImage.title}</strong>
+              <button
+                type="button"
+                onClick={() => setLightboxImage(null)}
+                aria-label="Cerrar captura"
+                style={{ background: "none", border: 0, cursor: "pointer" }}
+              >
+                <X size={20} />
+              </button>
+            </div>
+            <img
+              src={lightboxImage.url}
+              alt={lightboxImage.title}
+              style={{
+                width: "100%",
+                maxHeight: "75vh",
+                objectFit: "contain",
+                borderRadius: 8,
+                display: "block",
+              }}
+            />
+          </div>
+        </div>
+      )}
 
       {login && (
         <div className="login-overlay">
