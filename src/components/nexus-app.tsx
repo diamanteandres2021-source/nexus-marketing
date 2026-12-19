@@ -2393,3 +2393,432 @@ export default function NexusApp() {
                                     marginBottom: 4,
                                   }}
                                 >
+                                  Últimos avances:
+                                </div>
+                                <div style={{ display: "grid", gap: 4 }}>
+                                  {logs.map((entry: any) => (
+                                    <div
+                                      key={entry.id}
+                                      style={{
+                                        background: "#f9fafb",
+                                        borderRadius: 6,
+                                        padding: "6px 8px",
+                                        fontSize: 11,
+                                      }}
+                                    >
+                                      <div style={{ color: "#777", fontSize: 10 }}>{entry.date}</div>
+                                      <div>{entry.text}</div>
+                                    </div>
+                                  ))}
+                                </div>
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })
+                    )}
+                  </div>
+
+                  <div className="case-card" style={{ padding: 18 }}>
+                    <h3>Aprobación de publicaciones</h3>
+                    {publications.length === 0 ? (
+                      <p>No hay publicaciones pendientes por revisar.</p>
+                    ) : (
+                      publications.map((pub) => (
+                        <div
+                          key={pub.id}
+                          style={{ padding: "12px 0", borderBottom: "1px solid #eee" }}
+                        >
+                          <div
+                            style={{ display: "flex", justifyContent: "space-between", gap: 10 }}
+                          >
+                            <strong>{pub.title}</strong>
+                            <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                              <span style={{ fontSize: 12, fontWeight: 700 }}>{pub.status}</span>
+                              {(role as string) === "Vista Agencia" && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleDeletePub(pub.id)}
+                                  style={{
+                                    fontSize: 11,
+                                    padding: "4px 8px",
+                                    borderRadius: 6,
+                                    border: "1px solid #fecaca",
+                                    background: "#fef2f2",
+                                    color: "#b91c1c",
+                                    cursor: "pointer",
+                                  }}
+                                >
+                                  Eliminar
+                                </button>
+                              )}
+                            </div>
+                          </div>
+
+                          {(pub as any).admin_comment && (
+                            <div
+                              style={{
+                                marginTop: 8,
+                                padding: "8px 10px",
+                                borderRadius: 6,
+                                background: "#eff6ff",
+                                border: "1px solid #bfdbfe",
+                                fontSize: 12,
+                                color: "#1e40af",
+                              }}
+                            >
+                              <strong>Nota de la agencia:</strong> {(pub as any).admin_comment}
+                            </div>
+                          )}
+
+                          {pub.copy && <p style={{ fontSize: 13 }}>{pub.copy}</p>}
+                          {pub.feedback && (
+                            <div
+                              style={{
+                                margin: "8px 0",
+                                padding: "8px 10px",
+                                borderRadius: 6,
+                                background: "#fff7ed",
+                                border: "1px solid #fdba74",
+                                fontSize: 13,
+                                color: "#9a3412",
+                              }}
+                            >
+                              <strong>Observación del cliente:</strong> {pub.feedback}
+                            </div>
+                          )}
+                          {pub.media_url && (
+                            <div
+                              style={{
+                                margin: "10px 0",
+                                borderRadius: 8,
+                                overflow: "hidden",
+                                border: "1px solid #eee",
+                                background: "#f8fafc",
+                              }}
+                            >
+                              {getYouTubeEmbedUrl(pub.media_url) ? (
+                                <iframe
+                                  src={getYouTubeEmbedUrl(pub.media_url)!}
+                                  title={pub.title || "Video de publicación"}
+                                  style={{
+                                    width: "100%",
+                                    aspectRatio: "16 / 9",
+                                    border: 0,
+                                    display: "block",
+                                  }}
+                                  allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                                  allowFullScreen
+                                />
+                              ) : (
+                                <img
+                                  src={pub.media_url}
+                                  alt={pub.title || "Imagen de publicación"}
+                                  style={{
+                                    width: "100%",
+                                    maxHeight: 380,
+                                    objectFit: "contain",
+                                    display: "block",
+                                  }}
+                                />
+                              )}
+                            </div>
+                          )}
+                          <input
+                            placeholder="Comentario o ajuste (opcional)"
+                            value={feedbackDrafts[pub.id] ?? pub.feedback ?? ""}
+                            onChange={(e) =>
+                              setFeedbackDrafts({ ...feedbackDrafts, [pub.id]: e.target.value })
+                            }
+                            style={{
+                              width: "100%",
+                              padding: 8,
+                              margin: "8px 0",
+                              borderRadius: 6,
+                              border: "1px solid #ddd",
+                            }}
+                          />
+                          <div style={{ display: "flex", gap: 10 }}>
+                            <button
+                              type="button"
+                              className="primary"
+                              onClick={() => handlePublicationDecision(pub.id, "Aprobado")}
+                            >
+                              Aprobar <CheckCircle2 size={15} />
+                            </button>
+                            <button
+                              type="button"
+                              className="text-button"
+                              onClick={() =>
+                                handlePublicationDecision(pub.id, "Cambios solicitados")
+                              }
+                            >
+                              Solicitar cambios
+                            </button>
+                          </div>
+                        </div>
+                      ))
+                    )}
+                  </div>
+                </div>
+              )}
+            </section>
+          ) : (
+            <section className="placeholder">
+              <div className="eyebrow">
+                <span></span> ESPACIO NEXUS
+              </div>
+              <h1>{page}</h1>
+              <p>
+                Inicia sesión desde “Acceso Clientes / Agencia” para ver tus datos reales o administrar
+                la agencia.
+              </p>
+              <button className="primary" onClick={() => setPage("Portafolio")}>
+                Ir al portafolio <ArrowRight size={17} />
+              </button>
+            </section>
+          )}
+        </main>
+
+        <footer className="footer">
+          <span>
+            NEXUS <b>✳</b> <small>Impulsamos ideas, conectamos el éxito.</small>
+          </span>
+          <span>Hecho para conectar ideas con personas.</span>
+        </footer>
+      </div>
+
+      {login && (
+        <div className="login-overlay">
+          <form className="login-card" onSubmit={handleAuthSubmit}>
+            <button
+              type="button"
+              className="login-close"
+              onClick={() => setLogin(false)}
+              aria-label="Cerrar"
+            >
+              <X size={20} />
+            </button>
+
+            <div style={{ display: "flex", gap: 8, marginBottom: 12 }}>
+              <button
+                type="button"
+                className={authMode === "login" ? "primary" : "text-button"}
+                onClick={() => {
+                  setAuthMode("login");
+                  setAuthError("");
+                  setAuthNotice("");
+                }}
+              >
+                Iniciar sesión
+              </button>
+              <button
+                type="button"
+                className={authMode === "register" ? "primary" : "text-button"}
+                onClick={() => {
+                  setAuthMode("register");
+                  setAuthError("");
+                  setAuthNotice("");
+                }}
+              >
+                Crear cuenta
+              </button>
+            </div>
+
+            <h2>
+              {authMode === "login" ? "Acceso Clientes / Agencia" : "Crear cuenta en NEXUS"}
+            </h2>
+            <p>
+              {authMode === "login"
+                ? "Inicia sesión con tu cuenta de NEXUS."
+                : "Registra tu correo y contraseña para acceder al portal."}
+            </p>
+
+            <label>
+              Correo electrónico
+              <input
+                type="email"
+                autoComplete="email"
+                required
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+              />
+            </label>
+
+            <label>
+              Contraseña
+              <input
+                type="password"
+                autoComplete={authMode === "login" ? "current-password" : "new-password"}
+                minLength={6}
+                required
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+              />
+            </label>
+
+            {authNotice && <p>{authNotice}</p>}
+            {authError && <p role="alert">{authError}</p>}
+
+            <button className="primary" type="submit" disabled={submitting}>
+              {submitting
+                ? "Procesando..."
+                : authMode === "login"
+                ? "Iniciar sesión"
+                : "Crear cuenta"}{" "}
+              <ArrowRight size={16} />
+            </button>
+          </form>
+        </div>
+      )}
+
+      <nav className="mobile-nav">
+        {nav.slice(0, 5).map(({ name, icon: Icon }) => (
+          <button
+            key={name}
+            onClick={() => setPage(name)}
+            className={page === name ? "on" : ""}
+          >
+            <Icon size={19} />
+            <span>{name.replace("Mis ", "")}</span>
+          </button>
+        ))}
+      </nav>
+
+      <button
+        className="chat-fab"
+        aria-label="Abrir asistente"
+        onClick={() => setChat(!chat)}
+      >
+        {chat ? <X /> : <MessageCircle />}
+      </button>
+
+      {chat && (
+        <div className="chat-panel">
+          <div className="chat-head">
+            <div>
+              <Sparkles size={18} />
+              <strong>Asistente NEXUS AI</strong>
+            </div>
+            <button onClick={() => setChat(false)} aria-label="Cerrar">
+              <X size={18} />
+            </button>
+          </div>
+          <div className="chat-body">
+            {chatTab === "menu" && (
+              <>
+                <span className="chat-label">TU ALIADO DIGITAL</span>
+                <h3>¡Hola! ¿En qué podemos ayudarte?</h3>
+                <p>Cotiza un proyecto o agenda una asesoría gratuita.</p>
+                <button type="button" onClick={() => setChatTab("quote")}>
+                  Cotizar un servicio para mi negocio <ArrowRight size={15} />
+                </button>
+                <button type="button" onClick={() => setChatTab("book")}>
+                  Agendar una asesoría gratuita <ArrowRight size={15} />
+                </button>
+              </>
+            )}
+
+            {chatTab === "quote" && (
+              <>
+                <span className="chat-label">COTIZADOR NEXUS</span>
+                <h3>Estimación rápida</h3>
+                <select
+                  value={quoteService}
+                  onChange={(e) => setQuoteService(e.target.value)}
+                  style={{
+                    width: "100%",
+                    padding: 8,
+                    marginBottom: 8,
+                    borderRadius: 6,
+                    border: "1px solid #ddd",
+                  }}
+                >
+                  <option>Sitio Web Corporativo</option>
+                  <option>Gestión Mensual de Redes + Fanpages</option>
+                  <option>Campaña Integral + Landing</option>
+                </select>
+                <select
+                  value={quoteTier}
+                  onChange={(e) => setQuoteTier(e.target.value)}
+                  style={{
+                    width: "100%",
+                    padding: 8,
+                    marginBottom: 8,
+                    borderRadius: 6,
+                    border: "1px solid #ddd",
+                  }}
+                >
+                  <option>Esencial</option>
+                  <option>Crecimiento</option>
+                  <option>Escala</option>
+                </select>
+                <p>
+                  Estimado referencial: <strong>${estimatePrice()} USD</strong>
+                </p>
+                <button type="button" onClick={() => setChatTab("book")}>
+                  Reservar asesoría para cotizar a detalle <ArrowRight size={15} />
+                </button>
+                <button type="button" onClick={() => setChatTab("menu")}>
+                  Volver al menú
+                </button>
+              </>
+            )}
+
+            {chatTab === "book" && (
+              <form onSubmit={handleBookAppointment}>
+                <span className="chat-label">AGENDAR ASESORÍA</span>
+                <h3>Reserva tu espacio</h3>
+                <input
+                  required
+                  placeholder="Tu nombre"
+                  value={apptName}
+                  onChange={(e) => setApptName(e.target.value)}
+                  style={{
+                    width: "100%",
+                    padding: 8,
+                    marginBottom: 8,
+                    borderRadius: 6,
+                    border: "1px solid #ddd",
+                  }}
+                />
+                <input
+                  required
+                  placeholder="Teléfono o WhatsApp"
+                  value={apptPhone}
+                  onChange={(e) => setApptPhone(e.target.value)}
+                  style={{
+                    width: "100%",
+                    padding: 8,
+                    marginBottom: 8,
+                    borderRadius: 6,
+                    border: "1px solid #ddd",
+                  }}
+                />
+                <input
+                  required
+                  type="datetime-local"
+                  value={apptDate}
+                  onChange={(e) => setApptDate(e.target.value)}
+                  style={{
+                    width: "100%",
+                    padding: 8,
+                    marginBottom: 8,
+                    borderRadius: 6,
+                    border: "1px solid #ddd",
+                  }}
+                />
+                <button type="submit">
+                  Confirmar cita <ArrowRight size={15} />
+                </button>
+                <button type="button" onClick={() => setChatTab("menu")}>
+                  Volver al menú
+                </button>
+              </form>
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
