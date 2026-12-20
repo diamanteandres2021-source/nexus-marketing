@@ -41,6 +41,7 @@ function getYouTubeEmbedUrl(url?: string | null): string | null {
 }
 
 const ADMIN_EMAIL = "diamanteandres2021@gmail.com";
+const DOCUMENTS_BUCKET = "documentos";
 const brand =
   "https://cdn.enter.pro/visual_resources/100839181/3c78c0721f69409a923b31f71408c3ee/16fb9a6b.png";
 
@@ -90,6 +91,18 @@ const stages = [
   "3. Revisión y Ajustes",
   "4. Lanzamiento y Entrega",
 ];
+
+const clientPageSubtitles: Record<string, string> = {
+  Inicio: "Resumen de tus proyectos activos, piezas por aprobar y reportes recientes.",
+  "Mis publicaciones": "Aprueba piezas pendientes, revisa copies y deja comentarios de ajuste.",
+  "Mis proyectos": "Sigue el avance por etapas, entregables y bitácora de tu equipo.",
+  "Mis resultados": "Consulta métricas, análisis y capturas oficiales de tus campañas.",
+  Portafolio: "Casos de éxito y referencias publicadas por NEXUS.",
+  Documentos: "Contratos, briefs y archivos PDF compartidos para tu cuenta.",
+  "Mentes Nexus": "Noticias, tendencias y cápsulas de marketing publicadas por la agencia.",
+  Facturación: "Consulta tus planes, vencimientos y enlaces de pago disponibles.",
+  "Pedir nuevo trabajo": "Envía un nuevo requerimiento para iniciar en Etapa 1.",
+};
 
 const nav = [
   { name: "Inicio", icon: LayoutDashboard },
@@ -634,7 +647,7 @@ export default function NexusApp() {
     payment_link: "",
   });
 
-  // Chat quote & booking (sin precios exactos, Básico, campañas a WhatsApp con/sin bot)
+  // Chat quote & booking
   const [quoteService, setQuoteService] = useState("Sitio Web Corporativo");
   const [quoteTier, setQuoteTier] = useState("Básico");
   const [apptName, setApptName] = useState("");
@@ -1470,7 +1483,7 @@ export default function NexusApp() {
       const filePath = `${folder}/${Date.now()}-${safeName}`;
 
       const { error: uploadError } = await supabase.storage
-        .from("nexus-documents")
+        .from(DOCUMENTS_BUCKET)
         .upload(filePath, docFile, {
           contentType: "application/pdf",
           upsert: false,
@@ -1482,7 +1495,7 @@ export default function NexusApp() {
       }
 
       const { data: pubData } = supabase.storage
-        .from("nexus-documents")
+        .from(DOCUMENTS_BUCKET)
         .getPublicUrl(filePath);
 
       const { error: dbError } = await supabase.from("documents").insert({
@@ -1509,7 +1522,7 @@ export default function NexusApp() {
 
   async function handleOpenDocument(doc: DocumentItem) {
     const { data: signed, error } = await supabase.storage
-      .from("nexus-documents")
+      .from(DOCUMENTS_BUCKET)
       .createSignedUrl(doc.file_path, 120);
 
     const targetUrl = !error && signed?.signedUrl ? signed.signedUrl : doc.file_url;
@@ -1520,7 +1533,7 @@ export default function NexusApp() {
     if (!window.confirm(`¿Eliminar el documento "${doc.title}"?`)) return;
 
     const { error: storageError } = await supabase.storage
-      .from("nexus-documents")
+      .from(DOCUMENTS_BUCKET)
       .remove([doc.file_path]);
 
     if (storageError) {
@@ -1571,6 +1584,22 @@ export default function NexusApp() {
 
   const publicCases = cases.length > 0 ? cases : fallbackCases;
 
+  const mobileNavItems = useMemo(() => {
+    if (role === "Vista Cliente") {
+      const wanted = [
+        "Inicio",
+        "Mis publicaciones",
+        "Mis proyectos",
+        "Mis resultados",
+        "Facturación",
+      ];
+      return wanted
+        .map((label) => nav.find((item) => item.name === label))
+        .filter((item): item is (typeof nav)[number] => Boolean(item));
+    }
+    return nav.slice(0, 5);
+  }, [role]);
+
   // Calendar calculations
   const appointmentsByDay = useMemo(() => {
     const map: Record<string, AppointmentItem[]> = {};
@@ -1586,7 +1615,7 @@ export default function NexusApp() {
     const year = calendarMonth.getFullYear();
     const month = calendarMonth.getMonth();
     const firstDay = new Date(year, month, 1);
-    const startWeekday = (firstDay.getDay() + 6) % 7; // Lunes = 0
+    const startWeekday = (firstDay.getDay() + 6) % 7;
     const daysInMonth = new Date(year, month + 1, 0).getDate();
     const cells: Array<Date | null> = [];
     for (let i = 0; i < startWeekday; i++) cells.push(null);
@@ -4135,8 +4164,8 @@ export default function NexusApp() {
               </div>
               <h1>{page === "Inicio" ? "Hola, bienvenido a tu espacio." : page}</h1>
               <p>
-                Revisa tus publicaciones, el avance de tus proyectos, tu facturación o solicita un nuevo
-                trabajo.
+                {clientPageSubtitles[page] ??
+                  "Gestiona tu cuenta y avances con NEXUS."}
               </p>
 
               {page === "Inicio" && (
@@ -4513,7 +4542,7 @@ export default function NexusApp() {
       )}
 
       <nav className="mobile-nav">
-        {nav.slice(0, 5).map(({ name, icon: Icon }) => {
+        {mobileNavItems.map(({ name, icon: Icon }) => {
           const showBadge = name === "Mentes Nexus" && unreadMentesCount > 0;
           return (
             <button
