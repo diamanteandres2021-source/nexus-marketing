@@ -24,12 +24,14 @@ import {
   Receipt,
   Send,
   Sparkles,
+  Target,
   Trash2,
   Users,
   X,
 } from "lucide-react";
 import "./nexus.css";
 import "./login.css";
+import { MentesNexus, NexusProspecting } from "./nexus-operations";
 
 function getYouTubeEmbedUrl(url?: string | null): string | null {
   if (!url) return null;
@@ -99,7 +101,6 @@ const clientPageSubtitles: Record<string, string> = {
   "Mis resultados": "Consulta métricas, análisis y capturas oficiales de tus campañas.",
   Portafolio: "Casos de éxito y referencias publicadas por NEXUS.",
   Documentos: "Contratos, briefs y archivos PDF compartidos para tu cuenta.",
-  "Mentes Nexus": "Noticias, tendencias y cápsulas de marketing publicadas por la agencia.",
   Facturación: "Consulta tus planes, vencimientos y enlaces de pago disponibles.",
   "Pedir nuevo trabajo": "Envía un nuevo requerimiento para iniciar en Etapa 1.",
 };
@@ -112,6 +113,7 @@ const nav = [
   { name: "Portafolio", icon: BriefcaseBusiness },
   { name: "Documentos", icon: FileText },
   { name: "Mentes Nexus", icon: Sparkles },
+  { name: "Prospecting", icon: Target },
   { name: "Facturación", icon: Receipt },
   { name: "Citas", icon: Calendar },
   { name: "Pedir nuevo trabajo", icon: Plus },
@@ -181,15 +183,7 @@ type DocumentItem = {
   uploaded_by: string | null;
   created_at: string;
 };
-type NexusPostItem = {
-  id: string;
-  tag: string;
-  title: string;
-  body: string;
-  image_url: string | null;
-  image_path: string | null;
-  created_at: string;
-};
+
 type ReportAttachment = {
   name: string;
   path: string;
@@ -342,49 +336,7 @@ export default function NexusApp() {
   const [billingItems, setBillingItems] = useState<BillingItem[]>([]);
   const [documents, setDocuments] = useState<DocumentItem[]>([]);
   const [reports, setReports] = useState<CampaignReportItem[]>([]);
-  const [nexusPosts, setNexusPosts] = useState<NexusPostItem[]>([]);
 
-  // Mentes Nexus form & unread alert
-  const [newPostForm, setNewPostForm] = useState({
-    tag: "Dato curioso",
-    title: "",
-    body: "",
-  });
-  const [newPostImage, setNewPostImage] = useState<File | null>(null);
-  const [savingPost, setSavingPost] = useState(false);
-  const [lastSeenMentesAt, setLastSeenMentesAt] = useState<string | null>(null);
-
-  const mentesStorageKey = useMemo(() => {
-    const id = session?.user?.id || companyId || "anon";
-    return `nexus_mentes_last_seen_${id}`;
-  }, [session?.user?.id, companyId]);
-
-  useEffect(() => {
-    try {
-      setLastSeenMentesAt(localStorage.getItem(mentesStorageKey));
-    } catch {
-      setLastSeenMentesAt(null);
-    }
-  }, [mentesStorageKey]);
-
-  const unreadMentesCount = useMemo(() => {
-    if (role !== "Vista Cliente" || nexusPosts.length === 0) return 0;
-    if (!lastSeenMentesAt) return nexusPosts.length;
-    const seenTs = new Date(lastSeenMentesAt).getTime();
-    return nexusPosts.filter((p) => new Date(p.created_at).getTime() > seenTs).length;
-  }, [role, nexusPosts, lastSeenMentesAt]);
-
-  useEffect(() => {
-    if (page === "Mentes Nexus" && role === "Vista Cliente" && nexusPosts.length > 0) {
-      const latest = nexusPosts[0].created_at;
-      setLastSeenMentesAt(latest);
-      try {
-        localStorage.setItem(mentesStorageKey, latest);
-      } catch {
-        // ignore storage errors
-      }
-    }
-  }, [page, role, nexusPosts, mentesStorageKey]);
 
   useEffect(() => {
     if (selectedProject) {
@@ -667,7 +619,7 @@ export default function NexusApp() {
   const loadWorkspaceData = useCallback(
     async (activeRole: string, activeCompanyId: string | null) => {
       if (activeRole === "Vista Agencia") {
-        const [coRes, prRes, puRes, apRes, biRes, doRes, repRes, mpRes] = await Promise.all([
+        const [coRes, prRes, puRes, apRes, biRes, doRes, repRes] = await Promise.all([
           supabase
             .from("companies")
             .select("id, name, whatsapp, client_email")
@@ -679,10 +631,6 @@ export default function NexusApp() {
           supabase.from("documents").select("*").order("created_at", { ascending: false }),
           supabase
             .from("campaign_reports")
-            .select("*")
-            .order("created_at", { ascending: false }),
-          supabase
-            .from("nexus_posts")
             .select("*")
             .order("created_at", { ascending: false }),
         ]);
@@ -703,9 +651,8 @@ export default function NexusApp() {
         if (!biRes.error && biRes.data) setBillingItems(biRes.data);
         if (!doRes.error && doRes.data) setDocuments(doRes.data);
         if (!repRes.error && repRes.data) setReports(repRes.data as CampaignReportItem[]);
-        if (!mpRes.error && mpRes.data) setNexusPosts(mpRes.data as NexusPostItem[]);
       } else if (activeRole === "Vista Cliente" && activeCompanyId) {
-        const [coRes, prRes, puRes, biRes, doRes, repRes, mpRes] = await Promise.all([
+        const [coRes, prRes, puRes, biRes, doRes, repRes] = await Promise.all([
           supabase
             .from("companies")
             .select("id, name, whatsapp, client_email")
@@ -736,10 +683,6 @@ export default function NexusApp() {
             .eq("company_id", activeCompanyId)
             .eq("status", "published")
             .order("created_at", { ascending: false }),
-          supabase
-            .from("nexus_posts")
-            .select("*")
-            .order("created_at", { ascending: false }),
         ]);
         if (coRes.data) setCompanies(coRes.data);
 
@@ -769,7 +712,6 @@ export default function NexusApp() {
         if (!biRes.error && biRes.data) setBillingItems(biRes.data);
         if (!doRes.error && doRes.data) setDocuments(doRes.data);
         if (!repRes.error && repRes.data) setReports(repRes.data as CampaignReportItem[]);
-        if (!mpRes.error && mpRes.data) setNexusPosts(mpRes.data as NexusPostItem[]);
       }
     },
     [session?.user?.email]
@@ -912,81 +854,6 @@ export default function NexusApp() {
     } finally {
       setSubmitting(false);
     }
-  }
-
-  async function handleCreateNexusPost(e: React.FormEvent) {
-    e.preventDefault();
-    if (!newPostForm.title.trim() || !newPostForm.body.trim()) {
-      setStatusMsg("Completa el título y el texto de la publicación en Mentes Nexus.");
-      return;
-    }
-
-    setSavingPost(true);
-    try {
-      let imageUrl: string | null = null;
-      let imagePath: string | null = null;
-
-      if (newPostImage) {
-        const safeName = newPostImage.name
-          .toLowerCase()
-          .replace(/[^a-z0-9._-]/g, "-")
-          .replace(/-+/g, "-");
-        const path = `mentes-nexus/${Date.now()}-${safeName}`;
-
-        const { error: uploadError } = await supabase.storage
-          .from("report-assets")
-          .upload(path, newPostImage, {
-            contentType: newPostImage.type || "image/png",
-            upsert: false,
-          });
-
-        if (uploadError) {
-          setStatusMsg("Error subiendo imagen de Mentes Nexus: " + uploadError.message);
-          return;
-        }
-
-        const { data: pubData } = supabase.storage.from("report-assets").getPublicUrl(path);
-        imageUrl = pubData.publicUrl;
-        imagePath = path;
-      }
-
-      const { error } = await supabase.from("nexus_posts").insert({
-        tag: newPostForm.tag,
-        title: newPostForm.title.trim(),
-        body: newPostForm.body.trim(),
-        image_url: imageUrl,
-        image_path: imagePath,
-      });
-
-      if (error) {
-        setStatusMsg("Error guardando en Mentes Nexus: " + error.message);
-        return;
-      }
-
-      setNewPostForm({ tag: "Dato curioso", title: "", body: "" });
-      setNewPostImage(null);
-      setStatusMsg("Publicación añadida a Mentes Nexus. Los clientes verán la alerta de novedad.");
-      await loadWorkspaceData(role, companyId);
-    } finally {
-      setSavingPost(false);
-    }
-  }
-
-  async function handleDeleteNexusPost(post: NexusPostItem) {
-    if (!window.confirm(`¿Eliminar la publicación "${post.title}" de Mentes Nexus?`)) return;
-
-    if (post.image_path) {
-      await supabase.storage.from("report-assets").remove([post.image_path]);
-    }
-
-    const { error } = await supabase.from("nexus_posts").delete().eq("id", post.id);
-    if (error) {
-      setStatusMsg("Error al eliminar publicación: " + error.message);
-      return;
-    }
-
-    setNexusPosts((prev) => prev.filter((p) => p.id !== post.id));
-    setStatusMsg("Publicación eliminada de Mentes Nexus.");
   }
 
   async function handleSaveReport(targetStatus: "draft" | "published") {
@@ -1597,6 +1464,10 @@ export default function NexusApp() {
     return matched?.name?.trim() || null;
   }, [role, companies, companyId, session?.user?.email]);
 
+  useEffect(() => {
+    if (role !== "Vista Agencia" && ["Mentes Nexus", "Prospecting"].includes(page)) setPage("Inicio");
+  }, [role, page]);
+
   const mobileNavItems = useMemo(() => {
     if (role === "Vista Cliente") {
       const wanted = [
@@ -1609,6 +1480,9 @@ export default function NexusApp() {
       return wanted
         .map((label) => nav.find((item) => item.name === label))
         .filter((item): item is (typeof nav)[number] => Boolean(item));
+    }
+    if (role === "Vista Agencia") {
+      return nav.filter(item => item.name !== "Pedir nuevo trabajo");
     }
     return nav.slice(0, 5);
   }, [role]);
@@ -1639,99 +1513,6 @@ export default function NexusApp() {
   const visibleAppointments = selectedCalendarDay
     ? appointmentsByDay[selectedCalendarDay] || []
     : appointments;
-
-  const renderMentesNexusPosts = (isAdminView: boolean) => {
-    if (nexusPosts.length === 0) {
-      return (
-        <div className="case-grid">
-          <article className="case-card" style={{ padding: 18 }}>
-            <span className="badge">Dato curioso</span>
-            <h3 style={{ marginTop: 8 }}>El gancho de los primeros 2 segundos</h3>
-            <p>
-              Los videos cortos que cambian de plano o encuadre al inicio retienen más
-              audiencia orgánica.
-            </p>
-          </article>
-          <article className="case-card" style={{ padding: 18 }}>
-            <span className="badge">Tendencia</span>
-            <h3 style={{ marginTop: 8 }}>Búsqueda social antes que buscadores</h3>
-            <p>
-              Cada vez más usuarios validan marcas y reseñas directamente en TikTok, Instagram y
-              YouTube.
-            </p>
-          </article>
-        </div>
-      );
-    }
-
-    return (
-      <div className="case-grid">
-        {nexusPosts.map((post) => (
-          <article key={post.id} className="case-card" style={{ padding: 18 }}>
-            <div
-              style={{
-                display: "flex",
-                justifyContent: "space-between",
-                alignItems: "center",
-                gap: 8,
-              }}
-            >
-              <span className="badge">{post.tag}</span>
-              <span style={{ fontSize: 11, color: "#666" }}>
-                {new Date(post.created_at).toLocaleDateString("es-CO")}
-              </span>
-            </div>
-            {post.image_url && (
-              <button
-                type="button"
-                onClick={() => setLightboxImage({ url: post.image_url!, title: post.title })}
-                style={{
-                  width: "100%",
-                  padding: 0,
-                  marginTop: 10,
-                  border: "1px solid #e5e7eb",
-                  borderRadius: 8,
-                  overflow: "hidden",
-                  background: "#f9fafb",
-                  cursor: "pointer",
-                }}
-              >
-                <img
-                  src={post.image_url}
-                  alt={post.title}
-                  style={{ width: "100%", height: 180, objectFit: "cover", display: "block" }}
-                />
-              </button>
-            )}
-            <h3 style={{ marginTop: 10 }}>{post.title}</h3>
-            <p style={{ whiteSpace: "pre-line", fontSize: 13, lineHeight: 1.5 }}>{post.body}</p>
-            {isAdminView && (
-              <div style={{ marginTop: 10 }}>
-                <button
-                  type="button"
-                  onClick={() => handleDeleteNexusPost(post)}
-                  style={{
-                    background: "#fef2f2",
-                    color: "#b91c1c",
-                    border: "1px solid #fecaca",
-                    borderRadius: 8,
-                    padding: "6px 12px",
-                    fontSize: 12,
-                    cursor: "pointer",
-                    display: "inline-flex",
-                    alignItems: "center",
-                    gap: 6,
-                  }}
-                >
-                  <Trash2 size={14} /> Eliminar publicación
-                </button>
-              </div>
-            )}
-          </article>
-        ))}
-      </div>
-    );
-  };
 
   const renderReportCard = (rep: CampaignReportItem, isAdminView: boolean) => {
     const attachments = Array.isArray(rep.attachments) ? rep.attachments : [];
@@ -2275,11 +2056,10 @@ export default function NexusApp() {
           {nav
             .filter((item) => {
               if (role === "Vista Agencia" && item.name === "Pedir nuevo trabajo") return false;
-              if (role !== "Vista Agencia" && item.name === "Citas") return false;
+              if (role !== "Vista Agencia" && ["Citas", "Mentes Nexus", "Prospecting"].includes(item.name)) return false;
               return true;
             })
             .map(({ name, icon: Icon }) => {
-              const showBadge = name === "Mentes Nexus" && unreadMentesCount > 0;
               return (
                 <button
                   key={name}
@@ -2291,25 +2071,6 @@ export default function NexusApp() {
                     <Icon size={18} />
                     {name}
                   </span>
-                  {showBadge && (
-                    <span
-                      style={{
-                        background: "#ff5a1f",
-                        color: "#fff",
-                        borderRadius: 999,
-                        fontSize: 11,
-                        fontWeight: 800,
-                        minWidth: 18,
-                        height: 18,
-                        padding: "0 5px",
-                        display: "inline-flex",
-                        alignItems: "center",
-                        justifyContent: "center",
-                      }}
-                    >
-                      {unreadMentesCount}
-                    </span>
-                  )}
                 </button>
               );
             })}
@@ -3680,89 +3441,8 @@ export default function NexusApp() {
                 </section>
               )}
 
-              {page === "Mentes Nexus" && (
-                <section>
-                  <h1>Mentes Nexus</h1>
-                  <p>Noticias, tendencias, datos curiosos y análisis del mundo del marketing.</p>
-
-                  <form
-                    className="case-card"
-                    style={{ padding: 20, marginBottom: 22, maxWidth: 720 }}
-                    onSubmit={handleCreateNexusPost}
-                  >
-                    <h3>Publicar nueva cápsula en Mentes Nexus</h3>
-                    <div
-                      style={{
-                        display: "grid",
-                        gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))",
-                        gap: 10,
-                        marginTop: 10,
-                      }}
-                    >
-                      <select
-                        value={newPostForm.tag}
-                        onChange={(e) => setNewPostForm({ ...newPostForm, tag: e.target.value })}
-                        style={{ padding: 10, borderRadius: 6, border: "1px solid #ddd" }}
-                      >
-                        <option value="Dato curioso">Dato curioso</option>
-                        <option value="Tendencia">Tendencia</option>
-                        <option value="Noticia">Noticia</option>
-                        <option value="Análisis">Análisis</option>
-                      </select>
-                      <input
-                        placeholder="Título de la publicación"
-                        value={newPostForm.title}
-                        onChange={(e) => setNewPostForm({ ...newPostForm, title: e.target.value })}
-                        style={{ padding: 10, borderRadius: 6, border: "1px solid #ddd" }}
-                      />
-                    </div>
-                    <textarea
-                      rows={4}
-                      placeholder="Escribe el texto, idea o resumen para tus clientes..."
-                      value={newPostForm.body}
-                      onChange={(e) => setNewPostForm({ ...newPostForm, body: e.target.value })}
-                      style={{
-                        width: "100%",
-                        padding: 10,
-                        marginTop: 10,
-                        borderRadius: 6,
-                        border: "1px solid #ddd",
-                      }}
-                    />
-                    <div style={{ marginTop: 10 }}>
-                      <label
-                        style={{
-                          display: "inline-flex",
-                          alignItems: "center",
-                          gap: 8,
-                          fontSize: 13,
-                          fontWeight: 600,
-                          color: "#333",
-                        }}
-                      >
-                        <ImagePlus size={16} /> Imagen (opcional)
-                      </label>
-                      <input
-                        key={newPostImage ? newPostImage.name : "empty-mentes-img"}
-                        type="file"
-                        accept="image/*"
-                        onChange={(e) => setNewPostImage(e.target.files?.[0] ?? null)}
-                        style={{ display: "block", marginTop: 6 }}
-                      />
-                    </div>
-                    <button
-                      type="submit"
-                      className="primary"
-                      disabled={savingPost}
-                      style={{ marginTop: 12 }}
-                    >
-                      {savingPost ? "Publicando..." : "Publicar en Mentes Nexus"} <Plus size={16} />
-                    </button>
-                  </form>
-
-                  {renderMentesNexusPosts(true)}
-                </section>
-              )}
+              {session && page === "Mentes Nexus" && <MentesNexus key={session.user.id} companies={companies} userId={session.user.id} />}
+              {session && page === "Prospecting" && <NexusProspecting key={session.user.id} userId={session.user.id} />}
 
               {page === "Facturación" && (
                 <div className="case-grid">
@@ -4298,7 +3978,6 @@ export default function NexusApp() {
 
               {page === "Documentos" && renderDocumentsListCard()}
 
-              {page === "Mentes Nexus" && renderMentesNexusPosts(false)}
 
               {page === "Pedir nuevo trabajo" && (
                 <form
@@ -4563,7 +4242,6 @@ export default function NexusApp() {
 
       <nav className="mobile-nav">
         {mobileNavItems.map(({ name, icon: Icon }) => {
-          const showBadge = name === "Mentes Nexus" && unreadMentesCount > 0;
           return (
             <button
               key={name}
@@ -4573,19 +4251,6 @@ export default function NexusApp() {
             >
               <Icon size={19} />
               <span>{name.replace("Mis ", "")}</span>
-              {showBadge && (
-                <span
-                  style={{
-                    position: "absolute",
-                    top: 4,
-                    right: 12,
-                    width: 8,
-                    height: 8,
-                    borderRadius: 999,
-                    background: "#ff5a1f",
-                  }}
-                />
-              )}
             </button>
           );
         })}
