@@ -19,6 +19,7 @@ import {
   LayoutDashboard,
   LayoutGrid,
   MessageCircle,
+  Minus,
   PanelLeft,
   Plus,
   Receipt,
@@ -28,6 +29,7 @@ import {
   Trash2,
   Users,
   X,
+  ZoomIn,
 } from "lucide-react";
 import "./nexus.css";
 import "./login.css";
@@ -342,8 +344,8 @@ function ReportAttachmentPreview({ attachment, title, admin, onOpen }: {
   return <figure style={{margin:0,border:"1px solid #e5e7eb",borderRadius:8,overflow:"hidden",background:"#f9fafb",minWidth:0}}>
     {loading ? <p style={{padding:10,fontSize:12}} role="status">Cargando captura…</p> :
       preview ? <div style={{position:"relative"}}>
-        <img src={preview.url} alt={title} onError={()=>setPreview(null)} style={{width:"100%",height:110,objectFit:"cover",display:"block"}}/>
-        <button className="nx-no-print" type="button" onClick={()=>onOpen({url:preview.url,title})} style={{position:"absolute",right:6,bottom:6,background:"#111827",color:"#fff",border:0,borderRadius:6,padding:"4px 8px",display:"inline-flex",gap:4,alignItems:"center",fontSize:12}}><Eye size={12}/> Ver</button>
+        <img src={preview.url} alt={title} onError={()=>setPreview(null)} style={{width:"100%",height:110,objectFit:"contain",display:"block"}}/>
+        <button className="nx-no-print" type="button" onClick={()=>onOpen({url:preview.url,title})} style={{position:"absolute",right:6,bottom:6,background:"#111827",color:"#fff",border:0,borderRadius:6,padding:"4px 8px",display:"inline-flex",gap:4,alignItems:"center",fontSize:12}}><ZoomIn size={14}/> Ampliar</button>
       </div> : <p style={{padding:10,fontSize:12}} role="status">No se pudo abrir esta captura. <button className="text-button" onClick={()=>setRefresh(n=>n+1)}>Reintentar</button></p>}
     {admin && <div className="nx-no-print" style={{padding:8,fontSize:12}}>
       <strong>{preview?.privateCopy ? "Acceso mediante enlace privado" : legacy ? "Adjunto anterior · migración pendiente" : "Adjunto privado"}</strong>
@@ -351,6 +353,91 @@ function ReportAttachmentPreview({ attachment, title, admin, onOpen }: {
       {message && <p role="status" style={{margin:"6px 0",overflowWrap:"anywhere"}}>{message}</p>}
     </div>}
   </figure>;
+}
+
+// Full-window image viewer, shared by reports, Insights and portfolio.
+function NexusImageViewer({ image, onClose }: {
+  image: { url: string; title: string };
+  onClose: () => void;
+}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const viewport = useRef<HTMLDivElement>(null);
+  const [natural, setNatural] = useState({ width: 0, height: 0 });
+  const [space, setSpace] = useState({ width: 0, height: 0 });
+  const [zoom, setZoom] = useState<number | null>(null);
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    const node = dialog.current;
+    const area = viewport.current;
+    if (!node || !area) return;
+    node.showModal();
+    const oldOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    const measure = () => setSpace({ width: Math.max(1, area.clientWidth - 20), height: Math.max(1, area.clientHeight - 20) });
+    const observer = new ResizeObserver(measure);
+    observer.observe(area);
+    measure();
+    return () => {
+      observer.disconnect();
+      if (node.open) node.close();
+      document.body.style.overflow = oldOverflow;
+    };
+  }, []);
+
+  const fit = natural.width && space.width
+    ? Math.min(space.width / natural.width, space.height / natural.height)
+    : 1;
+  const scale = zoom ?? fit;
+  const minZoom = Math.min(fit, 0.25);
+  const maxZoom = Math.max(4, fit * 4);
+  const ready = natural.width > 0 && space.width > 0 && !failed;
+  function changeZoom(next: number | null) {
+    setZoom(next === null ? null : Math.max(minZoom, Math.min(maxZoom, next)));
+  }
+  const control = {
+    display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 5,
+    minHeight: 42, padding: "6px 10px", border: "1px solid #d8dde5", borderRadius: 7,
+    background: "#fff", color: "#111827", fontSize: 13, fontWeight: 700, cursor: "pointer",
+  } as const;
+
+  return <dialog
+    ref={dialog}
+    className="nx-no-print"
+    aria-labelledby="nx-image-viewer-title"
+    onCancel={(event) => { event.preventDefault(); onClose(); }}
+    onClick={(event) => { if (event.target === event.currentTarget) onClose(); }}
+    style={{
+      width: "calc(100% - 16px)", maxWidth: "none", maxHeight: "none", height: "94dvh",
+      margin: "auto", padding: 0, border: 0, borderRadius: 12, background: "#fff",
+      color: "#111827", overflow: "hidden", boxShadow: "0 20px 80px #0006",
+    }}
+  >
+    <div style={{ display: "flex", flexDirection: "column", height: "100%", minHeight: 0 }}>
+      <header style={{ padding: "10px 12px", borderBottom: "1px solid #e5e7eb", display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center" }}>
+        <strong id="nx-image-viewer-title" style={{ flex: "1 1 180px", minWidth: 0, overflowWrap: "anywhere", fontSize: 14 }}>{image.title}</strong>
+        <button type="button" onClick={onClose} aria-label="Cerrar imagen" style={{ ...control, marginLeft: "auto" }}><X size={22}/></button>
+        <div role="group" aria-label="Controles de zoom" style={{ display: "flex", flex: "1 0 100%", flexWrap: "wrap", alignItems: "center", gap: 6 }}>
+          <button type="button" disabled={!ready || scale <= minZoom + 0.001} onClick={() => changeZoom(scale / 1.25)} aria-label="Alejar" style={control}><Minus size={18}/></button>
+          <span aria-live="polite" style={{ minWidth: 48, textAlign: "center", fontSize: 13, fontVariantNumeric: "tabular-nums" }}>{ready ? Math.round(scale * 100) + "%" : "—"}</span>
+          <button type="button" disabled={!ready || scale >= maxZoom - 0.001} onClick={() => changeZoom(scale * 1.25)} aria-label="Acercar" style={control}><Plus size={18}/></button>
+          <button type="button" disabled={!ready} onClick={() => changeZoom(null)} style={control}>Ajustar</button>
+          <button type="button" disabled={!ready} onClick={() => changeZoom(1)} style={control}>100%</button>
+          <span style={{ fontSize: 12, color: "#667085" }}>Amplía y desplaza la imagen para leer los detalles.</span>
+        </div>
+      </header>
+      <div ref={viewport} tabIndex={0} aria-label="Área de imagen desplazable" style={{ flex: "1 1 0", minHeight: 0, minWidth: 0, overflow: "auto", overscrollBehavior: "contain", background: "#17191e", padding: 10 }}>
+        {failed ? <p role="alert" style={{ color: "#fff", margin: 12 }}>No se pudo cargar la imagen. Cierra el visor y vuelve a abrirla.</p> :
+          <div style={{ minWidth: "100%", minHeight: "100%", display: "flex", width: ready ? natural.width * scale : "100%", height: ready ? natural.height * scale : "100%" }}>
+            <img src={image.url} alt={image.title} draggable={false}
+              onLoad={(event) => setNatural({width: event.currentTarget.naturalWidth, height: event.currentTarget.naturalHeight})}
+              onError={() => setFailed(true)}
+              style={{ display: "block", flexShrink: 0, margin: "auto", width: ready ? natural.width * scale : "auto", height: ready ? natural.height * scale : "auto", maxWidth: ready ? "none" : "100%", maxHeight: ready ? "none" : "100%", objectFit: "contain" }}
+            />
+          </div>}
+      </div>
+    </div>
+  </dialog>;
 }
 
 export default function NexusApp() {
@@ -1945,7 +2032,7 @@ export default function NexusApp() {
             <div
               style={{
                 display: "grid",
-                gridTemplateColumns: "repeat(auto-fill, minmax(160px, 1fr))",
+                gridTemplateColumns: "repeat(auto-fill, minmax(min(100%, 260px), 1fr))",
                 gap: 10,
               }}
             >
@@ -4431,49 +4518,7 @@ export default function NexusApp() {
         </footer>
       </div>
 
-      {lightboxImage && (
-        <div
-          className="login-overlay"
-          onClick={() => setLightboxImage(null)}
-          style={{ zIndex: 999 }}
-        >
-          <div
-            className="login-card"
-            onClick={(e) => e.stopPropagation()}
-            style={{ maxWidth: 820, width: "92%", padding: 16 }}
-          >
-            <div
-              style={{
-                display: "flex",
-                justifyContent: "space-between",
-                alignItems: "center",
-                marginBottom: 10,
-              }}
-            >
-              <strong style={{ fontSize: 14 }}>{lightboxImage.title}</strong>
-              <button
-                type="button"
-                onClick={() => setLightboxImage(null)}
-                aria-label="Cerrar captura"
-                style={{ background: "none", border: 0, cursor: "pointer" }}
-              >
-                <X size={20} />
-              </button>
-            </div>
-            <img
-              src={lightboxImage.url}
-              alt={lightboxImage.title}
-              style={{
-                width: "100%",
-                maxHeight: "75vh",
-                objectFit: "contain",
-                borderRadius: 8,
-                display: "block",
-              }}
-            />
-          </div>
-        </div>
-      )}
+      {lightboxImage && <NexusImageViewer key={lightboxImage.url} image={lightboxImage} onClose={() => setLightboxImage(null)}/>} 
 
       {login && (
         <div className="login-overlay">
