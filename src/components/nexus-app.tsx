@@ -45,6 +45,8 @@ function getYouTubeEmbedUrl(url?: string | null): string | null {
 
 const ADMIN_EMAIL = "diamanteandres2021@gmail.com";
 const DOCUMENTS_BUCKET = "documentos";
+const REPORTS_BUCKET = "reportes-privados";
+const LEGACY_ASSETS_BUCKET = "report-assets";
 const brand =
   "https://cdn.enter.pro/visual_resources/100839181/3c78c0721f69409a923b31f71408c3ee/16fb9a6b.png";
 
@@ -162,6 +164,7 @@ type ReportAttachment = {
   name: string;
   path: string;
   url: string;
+  bucket?: "reportes-privados" | "report-assets";
 };
 type CampaignReportItem = {
   id: string;
@@ -270,6 +273,84 @@ function objectiveLabel(obj?: ReportObjective | null) {
   if (obj === "web_ventas") return "Web / Ventas";
   if (obj === "whatsapp_conversaciones") return "WhatsApp / Conversaciones";
   return "Formulario / Clientes potenciales";
+}
+
+// Existing reports may still refer to report-assets during the controlled migration.
+// Private attachments never fall back to a public URL. Temporary URLs are not persisted.
+function ReportAttachmentPreview({ attachment, title, admin, onOpen }: {
+  attachment: ReportAttachment;
+  title: string;
+  admin: boolean;
+  onOpen: (image: {url: string; title: string}) => void;
+}) {
+  const [preview, setPreview] = useState<{url: string; privateCopy: boolean} | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [copying, setCopying] = useState(false);
+  const [message, setMessage] = useState("");
+  const [refresh, setRefresh] = useState(0);
+  const legacy = attachment.bucket !== REPORTS_BUCKET;
+
+  useEffect(() => {
+    let active = true;
+    async function load() {
+      const {data, error} = await supabase.storage.from(REPORTS_BUCKET).createSignedUrl(attachment.path, 300);
+      if (!active) return;
+      if (!error && data?.signedUrl) {
+        setPreview({ url: data.signedUrl, privateCopy: true });
+      } else if (legacy && attachment.url) {
+        // Temporary backwards compatibility only for legacy records.
+        setPreview({url: attachment.url, privateCopy: false});
+      } else {
+        setPreview(null);
+      }
+      setLoading(false);
+    }
+    setLoading(true);
+    setPreview(null);
+    void load();
+    const interval = window.setInterval(() => { void load(); }, 240000);
+    return () => { active = false; window.clearInterval(interval); };
+  }, [attachment.path, attachment.url, legacy, refresh]);
+
+  async function copyToPrivate() {
+    if (!admin || !legacy || copying || !attachment.path) return;
+    if (!window.confirm("¿Copiar este adjunto al almacenamiento privado? El original público se conservará hasta validar la migración.")) return;
+    setCopying(true);
+    setMessage("");
+    try {
+      const source = await supabase.storage.from(LEGACY_ASSETS_BUCKET).download(attachment.path);
+      if (source.error || !source.data) throw new Error("No se pudo leer el archivo original.");
+      let destination = await supabase.storage.from(REPORTS_BUCKET).download(attachment.path);
+      if (destination.error || !destination.data) {
+        const copy = await supabase.storage.from(LEGACY_ASSETS_BUCKET).copy(attachment.path, attachment.path, {destinationBucket: REPORTS_BUCKET});
+        if (copy.error) throw new Error(copy.error.message);
+        destination = await supabase.storage.from(REPORTS_BUCKET).download(attachment.path);
+      }
+      if (destination.error || !destination.data) throw new Error("No se pudo verificar la copia privada; el original no se ha eliminado.");
+      const [a,b] = await Promise.all([source.data.arrayBuffer(),destination.data.arrayBuffer()]);
+      const [hashA,hashB] = await Promise.all([crypto.subtle.digest("SHA-256",a),crypto.subtle.digest("SHA-256",b)]);
+      if (!new Uint8Array(hashA).every((byte,index)=>byte===new Uint8Array(hashB)[index])) throw new Error("Las copias no coinciden. No eliminar el original.");
+      setMessage("Copia privada verificada (SHA-256). Original público conservado; retirada pendiente.");
+      setRefresh(n=>n+1);
+    } catch (e) {
+      setMessage(e instanceof Error ? e.message : "No se pudo copiar el archivo.");
+    } finally {
+      setCopying(false);
+    }
+  }
+
+  return <figure style={{margin:0,border:"1px solid #e5e7eb",borderRadius:8,overflow:"hidden",background:"#f9fafb",minWidth:0}}>
+    {loading ? <p style={{padding:10,fontSize:12}} role="status">Cargando captura…</p> :
+      preview ? <div style={{position:"relative"}}>
+        <img src={preview.url} alt={title} onError={()=>setPreview(null)} style={{width:"100%",height:110,objectFit:"cover",display:"block"}}/>
+        <button className="nx-no-print" type="button" onClick={()=>onOpen({url:preview.url,title})} style={{position:"absolute",right:6,bottom:6,background:"#111827",color:"#fff",border:0,borderRadius:6,padding:"4px 8px",display:"inline-flex",gap:4,alignItems:"center",fontSize:12}}><Eye size={12}/> Ver</button>
+      </div> : <p style={{padding:10,fontSize:12}} role="status">No se pudo abrir esta captura. <button className="text-button" onClick={()=>setRefresh(n=>n+1)}>Reintentar</button></p>}
+    {admin && <div className="nx-no-print" style={{padding:8,fontSize:12}}>
+      <strong>{preview?.privateCopy ? "Acceso mediante enlace privado" : legacy ? "Adjunto anterior · migración pendiente" : "Adjunto privado"}</strong>
+      {legacy && <button type="button" className="text-button" disabled={copying} onClick={copyToPrivate}>{copying ? "Verificando…" : "Copiar y verificar en privado"}</button>}
+      {message && <p role="status" style={{margin:"6px 0",overflowWrap:"anywhere"}}>{message}</p>}
+    </div>}
+  </figure>;
 }
 
 export default function NexusApp() {
@@ -1009,10 +1090,10 @@ export default function NexusApp() {
           .toLowerCase()
           .replace(/[^a-z0-9._-]/g, "-")
           .replace(/-+/g, "-");
-        const filePath = `${targetCompanyId}/${Date.now()}-${safeName}`;
+        const filePath = `${targetCompanyId}/${crypto.randomUUID()}-${safeName}`;
 
         const { error: uploadError } = await supabase.storage
-          .from("report-assets")
+          .from(REPORTS_BUCKET)
           .upload(filePath, file, {
             contentType: file.type || "image/png",
             upsert: false,
@@ -1023,14 +1104,11 @@ export default function NexusApp() {
           return;
         }
 
-        const { data: pubData } = supabase.storage
-          .from("report-assets")
-          .getPublicUrl(filePath);
-
         uploadedAttachments.push({
           name: file.name,
           path: filePath,
-          url: pubData.publicUrl,
+          url: "",
+          bucket: REPORTS_BUCKET,
         });
       }
 
@@ -1124,19 +1202,24 @@ export default function NexusApp() {
   async function handleDeleteReport(rep: CampaignReportItem) {
     if (!window.confirm(`¿Eliminar el reporte "${rep.title}"?`)) return;
 
-    const paths = (rep.attachments || []).map((a) => a.path).filter(Boolean);
-    if (paths.length > 0) {
-      await supabase.storage.from("report-assets").remove(paths);
-    }
-
     const { error } = await supabase.from("campaign_reports").delete().eq("id", rep.id);
     if (error) {
       setStatusMsg("Error al eliminar reporte: " + error.message);
       return;
     }
 
+    const attachments = Array.isArray(rep.attachments) ? rep.attachments : [];
+    const privatePaths = attachments.filter(a=>a.bucket===REPORTS_BUCKET).map(a=>a.path).filter(Boolean);
+    const legacyPaths = attachments.filter(a=>a.bucket!==REPORTS_BUCKET).map(a=>a.path).filter(Boolean);
+    let cleanupError = false;
+    for (const [bucket, paths] of [[REPORTS_BUCKET,privatePaths],[LEGACY_ASSETS_BUCKET,legacyPaths]] as const) {
+      if (paths.length) {
+        const result = await supabase.storage.from(bucket).remove(paths);
+        if (result.error) cleanupError = true;
+      }
+    }
     setReports((prev) => prev.filter((r) => r.id !== rep.id));
-    setStatusMsg("Reporte eliminado.");
+    setStatusMsg(cleanupError ? "Reporte eliminado; algunos archivos requieren limpieza manual." : "Reporte eliminado.");
   }
 
   async function handlePublicationDecision(pubId: string, decision: "Aprobado" | "Cambios solicitados") {
@@ -1867,43 +1950,7 @@ export default function NexusApp() {
               }}
             >
               {attachments.map((att, idx) => (
-                <button
-                  key={`${att.path}-${idx}`}
-                  type="button"
-                  onClick={() => setLightboxImage({ url: att.url, title: att.name || rep.title })}
-                  style={{
-                    padding: 0,
-                    border: "1px solid #e5e7eb",
-                    borderRadius: 8,
-                    overflow: "hidden",
-                    background: "#f9fafb",
-                    cursor: "pointer",
-                    position: "relative",
-                  }}
-                >
-                  <img
-                    src={att.url}
-                    alt={att.name || `Captura ${idx + 1}`}
-                    style={{ width: "100%", height: 110, objectFit: "cover", display: "block" }}
-                  />
-                  <span
-                    style={{
-                      position: "absolute",
-                      bottom: 6,
-                      right: 6,
-                      background: "rgba(0,0,0,0.68)",
-                      color: "#fff",
-                      borderRadius: 6,
-                      padding: "3px 6px",
-                      fontSize: 11,
-                      display: "inline-flex",
-                      alignItems: "center",
-                      gap: 4,
-                    }}
-                  >
-                    <Eye size={12} /> Ver
-                  </span>
-                </button>
+                <ReportAttachmentPreview key={`${session?.user.id}-${rep.id}-${att.path}-${idx}`} attachment={att} title={att.name || rep.title} admin={isAdminView} onOpen={setLightboxImage}/>
               ))}
             </div>
           </div>
