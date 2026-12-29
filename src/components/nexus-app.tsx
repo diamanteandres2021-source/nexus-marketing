@@ -1,5 +1,5 @@
 "use client";
-import { useState, useEffect, useCallback, useMemo } from "react";
+import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import type { Session } from "@supabase/supabase-js";
 import {
@@ -19,17 +19,22 @@ import {
   LayoutDashboard,
   LayoutGrid,
   MessageCircle,
+  Minus,
   PanelLeft,
   Plus,
   Receipt,
   Send,
   Sparkles,
+  Target,
   Trash2,
   Users,
   X,
+  ZoomIn,
 } from "lucide-react";
 import "./nexus.css";
 import "./login.css";
+import "./nexus-v2.css";
+import { MentesNexus, NexusProspecting } from "./nexus-operations";
 
 function getYouTubeEmbedUrl(url?: string | null): string | null {
   if (!url) return null;
@@ -42,48 +47,10 @@ function getYouTubeEmbedUrl(url?: string | null): string | null {
 
 const ADMIN_EMAIL = "diamanteandres2021@gmail.com";
 const DOCUMENTS_BUCKET = "documentos";
+const REPORTS_BUCKET = "reportes-privados";
+const LEGACY_ASSETS_BUCKET = "report-assets";
 const brand =
   "https://cdn.enter.pro/visual_resources/100839181/3c78c0721f69409a923b31f71408c3ee/16fb9a6b.png";
-
-const fallbackCases = [
-  {
-    id: "demo-1",
-    name: "Casa Marea",
-    category: "Sitios Web",
-    result: "+120% en visitas",
-    image_url:
-      "https://images.unsplash.com/photo-1600210492486-724fe5c67fb0?auto=format&fit=crop&w=900&q=80",
-    quote:
-      "NEXUS entendió nuestra esencia y la convirtió en una experiencia digital increíble.",
-    website_url: "https://example.com",
-    fanpage_url: "https://example.com",
-    published: true,
-  },
-  {
-    id: "demo-2",
-    name: "Verde Vivo",
-    category: "Redes",
-    result: "+85% de interacción",
-    image_url:
-      "https://images.unsplash.com/photo-1416879595882-3373a0480b5b?auto=format&fit=crop&w=900&q=80",
-    quote: "Ahora nuestra marca conecta de verdad con las personas correctas.",
-    website_url: "https://example.com",
-    fanpage_url: "https://example.com",
-    published: true,
-  },
-  {
-    id: "demo-3",
-    name: "Studio Norte",
-    category: "Fanpages",
-    result: "+64% en alcance",
-    image_url:
-      "https://images.unsplash.com/photo-1497366811353-6870744d04b2?auto=format&fit=crop&w=900&q=80",
-    quote: "Un equipo cercano, creativo y siempre enfocado en resultados.",
-    website_url: "https://example.com",
-    fanpage_url: "https://example.com",
-    published: true,
-  },
-];
 
 const stages = [
   "1. Brief y Estrategia",
@@ -99,19 +66,23 @@ const clientPageSubtitles: Record<string, string> = {
   "Mis resultados": "Consulta métricas, análisis y capturas oficiales de tus campañas.",
   Portafolio: "Casos de éxito y referencias publicadas por NEXUS.",
   Documentos: "Contratos, briefs y archivos PDF compartidos para tu cuenta.",
-  "Mentes Nexus": "Noticias, tendencias y cápsulas de marketing publicadas por la agencia.",
+  "NEXUS Insights": "Noticias, tendencias y análisis de marketing de tu agencia.",
   Facturación: "Consulta tus planes, vencimientos y enlaces de pago disponibles.",
   "Pedir nuevo trabajo": "Envía un nuevo requerimiento para iniciar en Etapa 1.",
 };
 
 const nav = [
   { name: "Inicio", icon: LayoutDashboard },
+  { name: "Servicios", icon: Globe },
+  { name: "Clientes", icon: Users },
   { name: "Mis publicaciones", icon: LayoutGrid },
   { name: "Mis proyectos", icon: PanelLeft },
   { name: "Mis resultados", icon: BarChart3 },
   { name: "Portafolio", icon: BriefcaseBusiness },
   { name: "Documentos", icon: FileText },
+  { name: "NEXUS Insights", icon: FileText },
   { name: "Mentes Nexus", icon: Sparkles },
+  { name: "Prospecting", icon: Target },
   { name: "Facturación", icon: Receipt },
   { name: "Citas", icon: Calendar },
   { name: "Pedir nuevo trabajo", icon: Plus },
@@ -181,6 +152,7 @@ type DocumentItem = {
   uploaded_by: string | null;
   created_at: string;
 };
+
 type NexusPostItem = {
   id: string;
   tag: string;
@@ -194,6 +166,7 @@ type ReportAttachment = {
   name: string;
   path: string;
   url: string;
+  bucket?: "reportes-privados" | "report-assets";
 };
 type CampaignReportItem = {
   id: string;
@@ -288,10 +261,183 @@ function formatBillingStatus(status: BillingItem["status"]) {
   return { label: "Pendiente", color: "#c2410c", bg: "#ffedd5" };
 }
 
+function formatCOP(value: number) {
+  return new Intl.NumberFormat("es-CO",{style:"currency",currency:"COP",maximumFractionDigits:2}).format(value);
+}
+function printNexusReport(id:string) {
+  const node = document.getElementById("nexus-report-"+id);
+  if (!node) return;
+  document.body.classList.add("nx-printing");
+  node.classList.add("nx-print-target");
+  try { window.print(); } finally { node.classList.remove("nx-print-target"); document.body.classList.remove("nx-printing"); }
+}
 function objectiveLabel(obj?: ReportObjective | null) {
   if (obj === "web_ventas") return "Web / Ventas";
   if (obj === "whatsapp_conversaciones") return "WhatsApp / Conversaciones";
   return "Formulario / Clientes potenciales";
+}
+
+// Existing reports may still refer to report-assets during the controlled migration.
+// Private attachments never fall back to a public URL. Temporary URLs are not persisted.
+function ReportAttachmentPreview({ attachment, title, admin, onOpen }: {
+  attachment: ReportAttachment;
+  title: string;
+  admin: boolean;
+  onOpen: (image: {url: string; title: string}) => void;
+}) {
+  const [preview, setPreview] = useState<{url: string; privateCopy: boolean} | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [copying, setCopying] = useState(false);
+  const [message, setMessage] = useState("");
+  const [refresh, setRefresh] = useState(0);
+  const legacy = attachment.bucket !== REPORTS_BUCKET;
+
+  useEffect(() => {
+    let active = true;
+    async function load() {
+      const {data, error} = await supabase.storage.from(REPORTS_BUCKET).createSignedUrl(attachment.path, 300);
+      if (!active) return;
+      if (!error && data?.signedUrl) {
+        setPreview({ url: data.signedUrl, privateCopy: true });
+      } else if (legacy && attachment.url) {
+        // Temporary backwards compatibility only for legacy records.
+        setPreview({url: attachment.url, privateCopy: false});
+      } else {
+        setPreview(null);
+      }
+      setLoading(false);
+    }
+    setLoading(true);
+    setPreview(null);
+    void load();
+    const interval = window.setInterval(() => { void load(); }, 240000);
+    return () => { active = false; window.clearInterval(interval); };
+  }, [attachment.path, attachment.url, legacy, refresh]);
+
+  async function copyToPrivate() {
+    if (!admin || !legacy || copying || !attachment.path) return;
+    if (!window.confirm("¿Copiar este adjunto al almacenamiento privado? El original público se conservará hasta validar la migración.")) return;
+    setCopying(true);
+    setMessage("");
+    try {
+      const source = await supabase.storage.from(LEGACY_ASSETS_BUCKET).download(attachment.path);
+      if (source.error || !source.data) throw new Error("No se pudo leer el archivo original.");
+      let destination = await supabase.storage.from(REPORTS_BUCKET).download(attachment.path);
+      if (destination.error || !destination.data) {
+        const copy = await supabase.storage.from(LEGACY_ASSETS_BUCKET).copy(attachment.path, attachment.path, {destinationBucket: REPORTS_BUCKET});
+        if (copy.error) throw new Error(copy.error.message);
+        destination = await supabase.storage.from(REPORTS_BUCKET).download(attachment.path);
+      }
+      if (destination.error || !destination.data) throw new Error("No se pudo verificar la copia privada; el original no se ha eliminado.");
+      const [a,b] = await Promise.all([source.data.arrayBuffer(),destination.data.arrayBuffer()]);
+      const [hashA,hashB] = await Promise.all([crypto.subtle.digest("SHA-256",a),crypto.subtle.digest("SHA-256",b)]);
+      if (!new Uint8Array(hashA).every((byte,index)=>byte===new Uint8Array(hashB)[index])) throw new Error("Las copias no coinciden. No eliminar el original.");
+      setMessage("Copia privada verificada (SHA-256). Original público conservado; retirada pendiente.");
+      setRefresh(n=>n+1);
+    } catch (e) {
+      setMessage(e instanceof Error ? e.message : "No se pudo copiar el archivo.");
+    } finally {
+      setCopying(false);
+    }
+  }
+
+  return <figure style={{margin:0,border:"1px solid #e5e7eb",borderRadius:8,overflow:"hidden",background:"#f9fafb",minWidth:0}}>
+    {loading ? <p style={{padding:10,fontSize:12}} role="status">Cargando captura…</p> :
+      preview ? <div style={{position:"relative"}}>
+        <img src={preview.url} alt={title} onError={()=>setPreview(null)} style={{width:"100%",height:110,objectFit:"contain",display:"block"}}/>
+        <button className="nx-no-print" type="button" onClick={()=>onOpen({url:preview.url,title})} style={{position:"absolute",right:6,bottom:6,background:"#111827",color:"#fff",border:0,borderRadius:6,padding:"4px 8px",display:"inline-flex",gap:4,alignItems:"center",fontSize:12}}><ZoomIn size={14}/> Ampliar</button>
+      </div> : <p style={{padding:10,fontSize:12}} role="status">No se pudo abrir esta captura. <button className="text-button" onClick={()=>setRefresh(n=>n+1)}>Reintentar</button></p>}
+    {admin && <div className="nx-no-print" style={{padding:8,fontSize:12}}>
+      <strong>{preview?.privateCopy ? "Acceso mediante enlace privado" : legacy ? "Adjunto anterior · migración pendiente" : "Adjunto privado"}</strong>
+      {legacy && <button type="button" className="text-button" disabled={copying} onClick={copyToPrivate}>{copying ? "Verificando…" : "Copiar y verificar en privado"}</button>}
+      {message && <p role="status" style={{margin:"6px 0",overflowWrap:"anywhere"}}>{message}</p>}
+    </div>}
+  </figure>;
+}
+
+// Full-window image viewer, shared by reports, Insights and portfolio.
+function NexusImageViewer({ image, onClose }: {
+  image: { url: string; title: string };
+  onClose: () => void;
+}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const viewport = useRef<HTMLDivElement>(null);
+  const [natural, setNatural] = useState({ width: 0, height: 0 });
+  const [space, setSpace] = useState({ width: 0, height: 0 });
+  const [zoom, setZoom] = useState<number | null>(null);
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    const node = dialog.current;
+    const area = viewport.current;
+    if (!node || !area) return;
+    node.showModal();
+    const oldOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    const measure = () => setSpace({ width: Math.max(1, area.clientWidth - 20), height: Math.max(1, area.clientHeight - 20) });
+    const observer = new ResizeObserver(measure);
+    observer.observe(area);
+    measure();
+    return () => {
+      observer.disconnect();
+      if (node.open) node.close();
+      document.body.style.overflow = oldOverflow;
+    };
+  }, []);
+
+  const fit = natural.width && space.width
+    ? Math.min(space.width / natural.width, space.height / natural.height)
+    : 1;
+  const scale = zoom ?? fit;
+  const minZoom = Math.min(fit, 0.25);
+  const maxZoom = Math.max(4, fit * 4);
+  const ready = natural.width > 0 && space.width > 0 && !failed;
+  function changeZoom(next: number | null) {
+    setZoom(next === null ? null : Math.max(minZoom, Math.min(maxZoom, next)));
+  }
+  const control = {
+    display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 5,
+    minHeight: 42, padding: "6px 10px", border: "1px solid #d8dde5", borderRadius: 7,
+    background: "#fff", color: "#111827", fontSize: 13, fontWeight: 700, cursor: "pointer",
+  } as const;
+
+  return <dialog
+    ref={dialog}
+    className="nx-no-print"
+    aria-labelledby="nx-image-viewer-title"
+    onCancel={(event) => { event.preventDefault(); onClose(); }}
+    onClick={(event) => { if (event.target === event.currentTarget) onClose(); }}
+    style={{
+      width: "calc(100% - 16px)", maxWidth: "none", maxHeight: "none", height: "94dvh",
+      margin: "auto", padding: 0, border: 0, borderRadius: 12, background: "#fff",
+      color: "#111827", overflow: "hidden", boxShadow: "0 20px 80px #0006",
+    }}
+  >
+    <div style={{ display: "flex", flexDirection: "column", height: "100%", minHeight: 0 }}>
+      <header style={{ padding: "10px 12px", borderBottom: "1px solid #e5e7eb", display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center" }}>
+        <strong id="nx-image-viewer-title" style={{ flex: "1 1 180px", minWidth: 0, overflowWrap: "anywhere", fontSize: 14 }}>{image.title}</strong>
+        <button type="button" onClick={onClose} aria-label="Cerrar imagen" style={{ ...control, marginLeft: "auto" }}><X size={22}/></button>
+        <div role="group" aria-label="Controles de zoom" style={{ display: "flex", flex: "1 0 100%", flexWrap: "wrap", alignItems: "center", gap: 6 }}>
+          <button type="button" disabled={!ready || scale <= minZoom + 0.001} onClick={() => changeZoom(scale / 1.25)} aria-label="Alejar" style={control}><Minus size={18}/></button>
+          <span aria-live="polite" style={{ minWidth: 48, textAlign: "center", fontSize: 13, fontVariantNumeric: "tabular-nums" }}>{ready ? Math.round(scale * 100) + "%" : "—"}</span>
+          <button type="button" disabled={!ready || scale >= maxZoom - 0.001} onClick={() => changeZoom(scale * 1.25)} aria-label="Acercar" style={control}><Plus size={18}/></button>
+          <button type="button" disabled={!ready} onClick={() => changeZoom(null)} style={control}>Ajustar</button>
+          <button type="button" disabled={!ready} onClick={() => changeZoom(1)} style={control}>100%</button>
+          <span style={{ fontSize: 12, color: "#667085" }}>Amplía y desplaza la imagen para leer los detalles.</span>
+        </div>
+      </header>
+      <div ref={viewport} tabIndex={0} aria-label="Área de imagen desplazable" style={{ flex: "1 1 0", minHeight: 0, minWidth: 0, overflow: "auto", overscrollBehavior: "contain", background: "#17191e", padding: 10 }}>
+        {failed ? <p role="alert" style={{ color: "#fff", margin: 12 }}>No se pudo cargar la imagen. Cierra el visor y vuelve a abrirla.</p> :
+          <div style={{ minWidth: "100%", minHeight: "100%", display: "flex", width: ready ? natural.width * scale : "100%", height: ready ? natural.height * scale : "100%" }}>
+            <img src={image.url} alt={image.title} draggable={false}
+              onLoad={(event) => setNatural({width: event.currentTarget.naturalWidth, height: event.currentTarget.naturalHeight})}
+              onError={() => setFailed(true)}
+              style={{ display: "block", flexShrink: 0, margin: "auto", width: ready ? natural.width * scale : "auto", height: ready ? natural.height * scale : "auto", maxWidth: ready ? "none" : "100%", maxHeight: ready ? "none" : "100%", objectFit: "contain" }}
+            />
+          </div>}
+      </div>
+    </div>
+  </dialog>;
 }
 
 export default function NexusApp() {
@@ -331,6 +477,16 @@ export default function NexusApp() {
 
   // Data
   const [cases, setCases] = useState<PortfolioCase[]>([]);
+  const [portfolioState, setPortfolioState] = useState<"loading"|"ready"|"error">("loading");
+  const [workspaceState, setWorkspaceState] = useState<"loading"|"ready"|"error">("loading");
+  const dataEpoch = useRef(0);
+  const [companyFilter, setCompanyFilter] = useState("all");
+  const [pubFilter, setPubFilter] = useState("all");
+  const [billingFilter, setBillingFilter] = useState("all");
+  const [appointmentFilter, setAppointmentFilter] = useState("upcoming");
+  const [docSearch, setDocSearch] = useState("");
+  const [companySearch, setCompanySearch] = useState("");
+  const [insightState, setInsightState] = useState<"loading"|"ready"|"error">("loading");
   const [editingCaseId, setEditingCaseId] = useState<string | null>(null);
   const [newCaseImageFile, setNewCaseImageFile] = useState<File | null>(null);
   const [savingCase, setSavingCase] = useState(false);
@@ -342,6 +498,8 @@ export default function NexusApp() {
   const [billingItems, setBillingItems] = useState<BillingItem[]>([]);
   const [documents, setDocuments] = useState<DocumentItem[]>([]);
   const [reports, setReports] = useState<CampaignReportItem[]>([]);
+
+
   const [nexusPosts, setNexusPosts] = useState<NexusPostItem[]>([]);
 
   // Mentes Nexus form & unread alert
@@ -375,7 +533,7 @@ export default function NexusApp() {
   }, [role, nexusPosts, lastSeenMentesAt]);
 
   useEffect(() => {
-    if (page === "Mentes Nexus" && role === "Vista Cliente" && nexusPosts.length > 0) {
+    if (page === "NEXUS Insights" && role === "Vista Cliente" && nexusPosts.length > 0) {
       const latest = nexusPosts[0].created_at;
       setLastSeenMentesAt(latest);
       try {
@@ -654,20 +812,33 @@ export default function NexusApp() {
   const [apptPhone, setApptPhone] = useState("");
   const [apptDate, setApptDate] = useState("");
 
+  const loadInsights = useCallback(async () => {
+    setInsightState("loading");
+    const { data, error } = await supabase.from("nexus_posts").select("*").order("created_at", { ascending: false });
+    setNexusPosts(error ? [] : (data || []) as NexusPostItem[]);
+    setInsightState(error ? "error" : "ready");
+  }, []);
+  useEffect(() => {
+    if (session && role !== "Vista Pública") void loadInsights();
+    else { setNexusPosts([]); setInsightState("loading"); }
+  }, [session, role, loadInsights]);
+
   const loadPortfolio = useCallback(async () => {
-    const { data, error } = await supabase
-      .from("portfolio_cases")
-      .select("*")
-      .order("created_at", { ascending: false });
+    setPortfolioState("loading");
+    const query = supabase.from("portfolio_cases").select("*");
+    const { data, error } = await (role === "Vista Agencia" ? query : query.eq("published", true)).order("created_at", { ascending: false });
     if (!error) {
       setCases((data as PortfolioCase[]) || []);
-    }
-  }, []);
+      setPortfolioState("ready");
+    } else { setCases([]); setPortfolioState("error"); }
+  }, [role]);
 
   const loadWorkspaceData = useCallback(
     async (activeRole: string, activeCompanyId: string | null) => {
+      const epoch = ++dataEpoch.current;
+      setWorkspaceState("loading");
       if (activeRole === "Vista Agencia") {
-        const [coRes, prRes, puRes, apRes, biRes, doRes, repRes, mpRes] = await Promise.all([
+        const [coRes, prRes, puRes, apRes, biRes, doRes, repRes] = await Promise.all([
           supabase
             .from("companies")
             .select("id, name, whatsapp, client_email")
@@ -681,11 +852,9 @@ export default function NexusApp() {
             .from("campaign_reports")
             .select("*")
             .order("created_at", { ascending: false }),
-          supabase
-            .from("nexus_posts")
-            .select("*")
-            .order("created_at", { ascending: false }),
         ]);
+        if (epoch !== dataEpoch.current) return;
+        setWorkspaceState([coRes,prRes,puRes,apRes,biRes,doRes,repRes].some(r=>r.error) ? "error" : "ready");
         if (coRes.data) {
           setCompanies(coRes.data);
           if (coRes.data[0]) {
@@ -703,9 +872,8 @@ export default function NexusApp() {
         if (!biRes.error && biRes.data) setBillingItems(biRes.data);
         if (!doRes.error && doRes.data) setDocuments(doRes.data);
         if (!repRes.error && repRes.data) setReports(repRes.data as CampaignReportItem[]);
-        if (!mpRes.error && mpRes.data) setNexusPosts(mpRes.data as NexusPostItem[]);
       } else if (activeRole === "Vista Cliente" && activeCompanyId) {
-        const [coRes, prRes, puRes, biRes, doRes, repRes, mpRes] = await Promise.all([
+        const [coRes, prRes, puRes, biRes, doRes, repRes] = await Promise.all([
           supabase
             .from("companies")
             .select("id, name, whatsapp, client_email")
@@ -736,12 +904,10 @@ export default function NexusApp() {
             .eq("company_id", activeCompanyId)
             .eq("status", "published")
             .order("created_at", { ascending: false }),
-          supabase
-            .from("nexus_posts")
-            .select("*")
-            .order("created_at", { ascending: false }),
         ]);
-        if (coRes.data) setCompanies(coRes.data);
+        if (epoch !== dataEpoch.current) return;
+        setWorkspaceState([coRes,prRes,puRes,biRes,doRes,repRes].some(r=>r.error) ? "error" : "ready");
+        setCompanies(coRes.data || []);
 
         let clientProjects = prRes.data || [];
         const clientEmail = (session?.user?.email || coRes.data?.[0]?.client_email || "")
@@ -755,21 +921,22 @@ export default function NexusApp() {
             .ilike("client_email", clientEmail)
             .order("created_at", { ascending: false });
 
+          if (epoch !== dataEpoch.current) return;
           if (emailProjects?.length) {
             const mergedMap = new Map();
-            for (const p of [...clientProjects, ...emailProjects]) {
+            for (const p of [...clientProjects, ...emailProjects.filter(p => p.company_id === activeCompanyId || (!p.company_id && (p.client_email || "").trim().toLowerCase() === clientEmail))]) {
               mergedMap.set(p.id, p);
             }
             clientProjects = Array.from(mergedMap.values());
           }
         }
 
+        if (epoch !== dataEpoch.current) return;
         setProjects(clientProjects);
-        if (puRes.data) setPublications(puRes.data);
-        if (!biRes.error && biRes.data) setBillingItems(biRes.data);
-        if (!doRes.error && doRes.data) setDocuments(doRes.data);
-        if (!repRes.error && repRes.data) setReports(repRes.data as CampaignReportItem[]);
-        if (!mpRes.error && mpRes.data) setNexusPosts(mpRes.data as NexusPostItem[]);
+        setPublications(puRes.data || []);
+        setBillingItems(biRes.data || []);
+        setDocuments(doRes.data || []);
+        setReports((repRes.data || []) as CampaignReportItem[]);
       }
     },
     [session?.user?.email]
@@ -787,6 +954,9 @@ export default function NexusApp() {
       if (!active) return;
       setSession(next);
       if (!next) {
+        ++dataEpoch.current;
+        setCompanies([]); setProjects([]); setPublications([]); setAppointments([]); setBillingItems([]); setDocuments([]); setReports([]); setNexusPosts([]);
+        setSelectedProject(null); setLightboxImage(null); setCompanyFilter("all"); setPubFilter("all"); setDocSearch(""); setCompanySearch(""); setStatusMsg("");
         setRole("Vista Pública");
         setCompanyId(null);
         setAuthError("");
@@ -916,8 +1086,9 @@ export default function NexusApp() {
 
   async function handleCreateNexusPost(e: React.FormEvent) {
     e.preventDefault();
+    if (role !== "Vista Agencia") return;
     if (!newPostForm.title.trim() || !newPostForm.body.trim()) {
-      setStatusMsg("Completa el título y el texto de la publicación en Mentes Nexus.");
+      setStatusMsg("Completa el título y el texto de la publicación en NEXUS Insights.");
       return;
     }
 
@@ -941,7 +1112,7 @@ export default function NexusApp() {
           });
 
         if (uploadError) {
-          setStatusMsg("Error subiendo imagen de Mentes Nexus: " + uploadError.message);
+          setStatusMsg("Error subiendo imagen de NEXUS Insights: " + uploadError.message);
           return;
         }
 
@@ -959,25 +1130,21 @@ export default function NexusApp() {
       });
 
       if (error) {
-        setStatusMsg("Error guardando en Mentes Nexus: " + error.message);
+        setStatusMsg("Error guardando en NEXUS Insights: " + error.message);
         return;
       }
 
       setNewPostForm({ tag: "Dato curioso", title: "", body: "" });
       setNewPostImage(null);
-      setStatusMsg("Publicación añadida a Mentes Nexus. Los clientes verán la alerta de novedad.");
-      await loadWorkspaceData(role, companyId);
+      setStatusMsg("Publicación añadida a NEXUS Insights. Los clientes verán la alerta de novedad.");
+      await loadInsights();
     } finally {
       setSavingPost(false);
     }
   }
 
   async function handleDeleteNexusPost(post: NexusPostItem) {
-    if (!window.confirm(`¿Eliminar la publicación "${post.title}" de Mentes Nexus?`)) return;
-
-    if (post.image_path) {
-      await supabase.storage.from("report-assets").remove([post.image_path]);
-    }
+    if (!window.confirm(`¿Eliminar la publicación "${post.title}" de NEXUS Insights?`)) return;
 
     const { error } = await supabase.from("nexus_posts").delete().eq("id", post.id);
     if (error) {
@@ -985,8 +1152,9 @@ export default function NexusApp() {
       return;
     }
 
+    if (post.image_path) await supabase.storage.from("report-assets").remove([post.image_path]);
     setNexusPosts((prev) => prev.filter((p) => p.id !== post.id));
-    setStatusMsg("Publicación eliminada de Mentes Nexus.");
+    setStatusMsg("Publicación eliminada de NEXUS Insights.");
   }
 
   async function handleSaveReport(targetStatus: "draft" | "published") {
@@ -1009,10 +1177,10 @@ export default function NexusApp() {
           .toLowerCase()
           .replace(/[^a-z0-9._-]/g, "-")
           .replace(/-+/g, "-");
-        const filePath = `${targetCompanyId}/${Date.now()}-${safeName}`;
+        const filePath = `${targetCompanyId}/${crypto.randomUUID()}-${safeName}`;
 
         const { error: uploadError } = await supabase.storage
-          .from("report-assets")
+          .from(REPORTS_BUCKET)
           .upload(filePath, file, {
             contentType: file.type || "image/png",
             upsert: false,
@@ -1023,14 +1191,11 @@ export default function NexusApp() {
           return;
         }
 
-        const { data: pubData } = supabase.storage
-          .from("report-assets")
-          .getPublicUrl(filePath);
-
         uploadedAttachments.push({
           name: file.name,
           path: filePath,
-          url: pubData.publicUrl,
+          url: "",
+          bucket: REPORTS_BUCKET,
         });
       }
 
@@ -1124,19 +1289,24 @@ export default function NexusApp() {
   async function handleDeleteReport(rep: CampaignReportItem) {
     if (!window.confirm(`¿Eliminar el reporte "${rep.title}"?`)) return;
 
-    const paths = (rep.attachments || []).map((a) => a.path).filter(Boolean);
-    if (paths.length > 0) {
-      await supabase.storage.from("report-assets").remove(paths);
-    }
-
     const { error } = await supabase.from("campaign_reports").delete().eq("id", rep.id);
     if (error) {
       setStatusMsg("Error al eliminar reporte: " + error.message);
       return;
     }
 
+    const attachments = Array.isArray(rep.attachments) ? rep.attachments : [];
+    const privatePaths = attachments.filter(a=>a.bucket===REPORTS_BUCKET).map(a=>a.path).filter(Boolean);
+    const legacyPaths = attachments.filter(a=>a.bucket!==REPORTS_BUCKET).map(a=>a.path).filter(Boolean);
+    let cleanupError = false;
+    for (const [bucket, paths] of [[REPORTS_BUCKET,privatePaths],[LEGACY_ASSETS_BUCKET,legacyPaths]] as const) {
+      if (paths.length) {
+        const result = await supabase.storage.from(bucket).remove(paths);
+        if (result.error) cleanupError = true;
+      }
+    }
     setReports((prev) => prev.filter((r) => r.id !== rep.id));
-    setStatusMsg("Reporte eliminado.");
+    setStatusMsg(cleanupError ? "Reporte eliminado; algunos archivos requieren limpieza manual." : "Reporte eliminado.");
   }
 
   async function handlePublicationDecision(pubId: string, decision: "Aprobado" | "Cambios solicitados") {
@@ -1574,6 +1744,14 @@ export default function NexusApp() {
     }
   }
 
+  const displayedPubs = publications.filter(p => (role !== "Vista Agencia" || companyFilter === "all" || p.company_id === companyFilter) && (pubFilter === "all" || p.status === pubFilter));
+  const displayedProjects = projects.filter(p => role !== "Vista Agencia" || companyFilter === "all" || p.company_id === companyFilter);
+  const displayedDocs = documents.filter(d => (role !== "Vista Agencia" || companyFilter === "all" || d.company_id === companyFilter) && d.title.toLowerCase().includes(docSearch.toLowerCase()));
+  const displayedBills = billingItems.filter(b => (role !== "Vista Agencia" || companyFilter === "all" || b.company_id === companyFilter) && (billingFilter === "all" || b.status === billingFilter));
+  const billingPicker = () => <label className="nx-filter">Estado<select value={billingFilter} onChange={e=>setBillingFilter(e.target.value)}><option value="all">Todos</option><option value="pendiente">Pendiente</option><option value="vencido">Vencido</option><option value="al_dia">Al día</option></select></label>;
+  const billingSummary = () => <div className="nx-kpi-grid">{[{label:"Pendiente",status:"pendiente"},{label:"Vencido",status:"vencido"},{label:"Al día",status:"al_dia"}].map(({label,status})=><div className="nx-mini" key={status}><small>{label} · registros</small><strong>{workspaceState==="ready"?billingItems.filter(b=>b.status===status).length:"—"}</strong></div>)}</div>;
+  const companyPicker = () => <label className="nx-filter">Empresa<select value={companyFilter} onChange={e=>setCompanyFilter(e.target.value)}><option value="all">Todas las empresas</option>{companies.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select></label>;
+  const publicationPicker = () => <label className="nx-filter">Estado<select value={pubFilter} onChange={e=>setPubFilter(e.target.value)}><option value="all">Todos</option>{["Pendiente","Aprobado","Cambios solicitados"].map(v=><option key={v}>{v}</option>)}</select></label>;
   const companyNameMap = Object.fromEntries(companies.map((c) => [c.id, c.name]));
   const companyWhatsappMap = Object.fromEntries(companies.map((c) => [c.id, c.whatsapp]));
 
@@ -1582,7 +1760,7 @@ export default function NexusApp() {
       ? reports
       : reports.filter((r) => r.company_id === reportFilterCompany);
 
-  const publicCases = cases.length > 0 ? cases : fallbackCases;
+  const publicCases = cases.filter(c => c.published);
 
   const clientCompanyName = useMemo(() => {
     if (role !== "Vista Cliente") return null;
@@ -1597,21 +1775,16 @@ export default function NexusApp() {
     return matched?.name?.trim() || null;
   }, [role, companies, companyId, session?.user?.email]);
 
-  const mobileNavItems = useMemo(() => {
-    if (role === "Vista Cliente") {
-      const wanted = [
-        "Inicio",
-        "Mis publicaciones",
-        "Mis proyectos",
-        "Mis resultados",
-        "Facturación",
-      ];
-      return wanted
-        .map((label) => nav.find((item) => item.name === label))
-        .filter((item): item is (typeof nav)[number] => Boolean(item));
-    }
-    return nav.slice(0, 5);
-  }, [role]);
+  const visibleNav = useMemo(() => nav.filter(item => {
+    if (role === "Vista Pública") return ["Inicio", "Servicios", "Portafolio"].includes(item.name);
+    if (role === "Vista Cliente") return !["Servicios","Clientes","Citas","Mentes Nexus","Prospecting"].includes(item.name);
+    return !["Servicios","Pedir nuevo trabajo"].includes(item.name);
+  }), [role]);
+  useEffect(() => {
+    if (!visibleNav.some(item => item.name === page)) setPage("Inicio");
+  }, [visibleNav, page]);
+  const mobileNavItems = visibleNav;
+  const go = (name: string) => { setPage(name); setSelectedProject(null); window.scrollTo({top:0,behavior:"instant"}); };
 
   // Calendar calculations
   const appointmentsByDay = useMemo(() => {
@@ -1638,32 +1811,12 @@ export default function NexusApp() {
 
   const visibleAppointments = selectedCalendarDay
     ? appointmentsByDay[selectedCalendarDay] || []
-    : appointments;
+    : appointments.filter(ap => appointmentFilter === "all" || (appointmentFilter === "upcoming" ? new Date(ap.scheduled_at) >= new Date() : new Date(ap.scheduled_at) < new Date()));
 
   const renderMentesNexusPosts = (isAdminView: boolean) => {
-    if (nexusPosts.length === 0) {
-      return (
-        <div className="case-grid">
-          <article className="case-card" style={{ padding: 18 }}>
-            <span className="badge">Dato curioso</span>
-            <h3 style={{ marginTop: 8 }}>El gancho de los primeros 2 segundos</h3>
-            <p>
-              Los videos cortos que cambian de plano o encuadre al inicio retienen más
-              audiencia orgánica.
-            </p>
-          </article>
-          <article className="case-card" style={{ padding: 18 }}>
-            <span className="badge">Tendencia</span>
-            <h3 style={{ marginTop: 8 }}>Búsqueda social antes que buscadores</h3>
-            <p>
-              Cada vez más usuarios validan marcas y reseñas directamente en TikTok, Instagram y
-              YouTube.
-            </p>
-          </article>
-        </div>
-      );
-    }
-
+    if (insightState === "loading") return <p role="status">Cargando noticias de NEXUS…</p>;
+    if (insightState === "error") return <div className="case-card nx-workspace-empty"><h3>No pudimos consultar las noticias.</h3><p>Revisa los permisos de lectura o vuelve a intentarlo.</p><button className="primary" onClick={loadInsights}>Actualizar</button></div>;
+    if (nexusPosts.length === 0) return <div className="case-card nx-workspace-empty"><h3>Próximamente, nuevas noticias</h3><p>Las publicaciones de NEXUS aparecerán aquí cuando estén disponibles.</p></div>;
     return (
       <div className="case-grid">
         {nexusPosts.map((post) => (
@@ -1768,7 +1921,7 @@ export default function NexusApp() {
         : null;
 
     return (
-      <article key={rep.id} className="case-card" style={{ padding: 20 }}>
+      <article id={"nexus-report-"+rep.id} key={rep.id} className="case-card nx-report" style={{ padding: 20 }}>
         <div
           style={{
             display: "flex",
@@ -1788,6 +1941,7 @@ export default function NexusApp() {
               {rep.period || new Date(rep.created_at).toLocaleDateString("es-CO")}
             </div>
           </div>
+          <button className="text-button nx-no-print" onClick={()=>printNexusReport(rep.id)}>Imprimir / Guardar PDF <FileText size={16}/></button>
           {isAdminView && (
             <span
               style={{
@@ -1869,6 +2023,7 @@ export default function NexusApp() {
           {rep.summary}
         </div>
 
+        {rep.clicks != null && Number(rep.clicks)>0 && rep.spend != null && <div className="nx-report-extra"><strong>Costo por clic</strong><span>{formatCOP(Number(rep.spend)/Number(rep.clicks))}</span></div>}
         {attachments.length > 0 && (
           <div style={{ marginTop: 14 }}>
             <div style={{ fontSize: 12, fontWeight: 700, color: "#444", marginBottom: 8 }}>
@@ -1877,48 +2032,12 @@ export default function NexusApp() {
             <div
               style={{
                 display: "grid",
-                gridTemplateColumns: "repeat(auto-fill, minmax(160px, 1fr))",
+                gridTemplateColumns: "repeat(auto-fill, minmax(min(100%, 260px), 1fr))",
                 gap: 10,
               }}
             >
               {attachments.map((att, idx) => (
-                <button
-                  key={`${att.path}-${idx}`}
-                  type="button"
-                  onClick={() => setLightboxImage({ url: att.url, title: att.name || rep.title })}
-                  style={{
-                    padding: 0,
-                    border: "1px solid #e5e7eb",
-                    borderRadius: 8,
-                    overflow: "hidden",
-                    background: "#f9fafb",
-                    cursor: "pointer",
-                    position: "relative",
-                  }}
-                >
-                  <img
-                    src={att.url}
-                    alt={att.name || `Captura ${idx + 1}`}
-                    style={{ width: "100%", height: 110, objectFit: "cover", display: "block" }}
-                  />
-                  <span
-                    style={{
-                      position: "absolute",
-                      bottom: 6,
-                      right: 6,
-                      background: "rgba(0,0,0,0.68)",
-                      color: "#fff",
-                      borderRadius: 6,
-                      padding: "3px 6px",
-                      fontSize: 11,
-                      display: "inline-flex",
-                      alignItems: "center",
-                      gap: 4,
-                    }}
-                  >
-                    <Eye size={12} /> Ver
-                  </span>
-                </button>
+                <ReportAttachmentPreview key={`${session?.user.id}-${rep.id}-${att.path}-${idx}`} attachment={att} title={att.name || rep.title} admin={isAdminView} onOpen={setLightboxImage}/>
               ))}
             </div>
           </div>
@@ -1965,11 +2084,11 @@ export default function NexusApp() {
 
   const renderClientPublicationsCard = () => (
     <div className="case-card" style={{ padding: 18 }}>
-      <h3>Aprobación de publicaciones</h3>
-      {publications.length === 0 ? (
+      <h3>Aprobación de publicaciones</h3>{publicationPicker()}
+      {displayedPubs.length === 0 ? (
         <p>No hay publicaciones pendientes por revisar.</p>
       ) : (
-        publications.map((pub) => {
+        displayedPubs.map((pub) => {
           const ytUrl = getYouTubeEmbedUrl(pub.media_url);
           const isBroken = !!brokenMediaIds[pub.id];
 
@@ -1980,6 +2099,7 @@ export default function NexusApp() {
                 <span style={{ fontSize: 12, fontWeight: 700 }}>{pub.status}</span>
               </div>
 
+              <p className="nx-meta">{pub.social_network || "Red sin definir"} · {pub.publish_date || "Fecha por definir"}</p>
               {(pub as any).admin_comment && (
                 <div
                   style={{
@@ -2212,11 +2332,11 @@ export default function NexusApp() {
 
   const renderDocumentsListCard = () => (
     <div className="case-card" style={{ padding: 18 }}>
-      <h3>Archivos cargados</h3>
-      {documents.length === 0 ? (
+      <h3>Archivos cargados</h3><div className="nx-workspace-actions">{role==="Vista Agencia" && companyPicker()}<input className="nx-input" aria-label="Buscar documento" placeholder="Buscar documento" value={docSearch} onChange={e=>setDocSearch(e.target.value)}/></div>
+      {displayedDocs.length === 0 ? (
         <p style={{ fontSize: 13 }}>Aún no hay PDFs subidos.</p>
       ) : (
-        documents.map((doc) => (
+        displayedDocs.map((doc) => (
           <div
             key={doc.id}
             style={{
@@ -2272,44 +2392,20 @@ export default function NexusApp() {
           />
         </div>
         <nav>
-          {nav
-            .filter((item) => {
-              if (role === "Vista Agencia" && item.name === "Pedir nuevo trabajo") return false;
-              if (role !== "Vista Agencia" && item.name === "Citas") return false;
-              return true;
-            })
+          {visibleNav
             .map(({ name, icon: Icon }) => {
-              const showBadge = name === "Mentes Nexus" && unreadMentesCount > 0;
               return (
                 <button
                   key={name}
                   className={page === name ? "side-link active" : "side-link"}
-                  onClick={() => setPage(name)}
+                  onClick={() => go(name)}
                   style={{ justifyContent: "space-between" }}
                 >
                   <span style={{ display: "inline-flex", alignItems: "center", gap: 10 }}>
                     <Icon size={18} />
                     {name}
                   </span>
-                  {showBadge && (
-                    <span
-                      style={{
-                        background: "#ff5a1f",
-                        color: "#fff",
-                        borderRadius: 999,
-                        fontSize: 11,
-                        fontWeight: 800,
-                        minWidth: 18,
-                        height: 18,
-                        padding: "0 5px",
-                        display: "inline-flex",
-                        alignItems: "center",
-                        justifyContent: "center",
-                      }}
-                    >
-                      {unreadMentesCount}
-                    </span>
-                  )}
+                  {name === "NEXUS Insights" && unreadMentesCount > 0 && <span className="nx-workspace-count">{unreadMentesCount}</span>}
                 </button>
               );
             })}
@@ -2331,7 +2427,7 @@ export default function NexusApp() {
       <div className="shell">
         <header className="topbar">
           <div className="crumb">
-            <span>Tu espacio digital</span>
+            <span>{role === "Vista Agencia" ? "Gestión de agencia" : role === "Vista Cliente" ? "Portal de cliente" : "NEXUS Agency"}</span>
             <span>/</span>
             <strong>{page}</strong>
           </div>
@@ -2369,7 +2465,7 @@ export default function NexusApp() {
             authError
           ) : session && role === "Vista Agencia" ? (
             <>
-              Modo Producción · Administrador activo: <strong>{session.user.email}</strong>
+              Administrador activo: <strong>{session.user.email}</strong>
             </>
           ) : session && role === "Vista Cliente" ? (
             <>
@@ -2385,12 +2481,14 @@ export default function NexusApp() {
         </div>
 
         <main className="content">
-          {role === "Vista Pública" && (page === "Inicio" || page === "Portafolio") ? (
+          {role !== "Vista Pública" && workspaceState === "loading" && <div className="nx-load" role="status">Cargando datos de tu espacio…</div>}
+          {role !== "Vista Pública" && workspaceState === "error" && <div className="nx-load" role="alert">Algunos datos no pudieron cargarse. <button className="text-button" onClick={()=>loadWorkspaceData(role,companyId)}>Reintentar</button></div>}
+          {role === "Vista Pública" && ["Inicio","Servicios","Portafolio"].includes(page) ? (
             <>
               <div className="eyebrow">
                 <span></span> AGENCIA CREATIVA DIGITAL
               </div>
-              <section className="hero">
+              {page === "Inicio" && <section className="hero">
                 <div className="hero-copy">
                   <div className="hero-kicker">ESTRATEGIA + CREATIVIDAD + RESULTADOS</div>
                   <h1>
@@ -2455,9 +2553,9 @@ export default function NexusApp() {
                   </div>
                   <span className="visual-index">01 / 03</span>
                 </div>
-              </section>
+              </section>}
 
-              <div className="proof">
+              {page !== "Portafolio" && <div className="proof">
                 <div>
                   <span>01 / ESTRATEGIA</span>
                   <b>Ideas con propósito</b>
@@ -2473,9 +2571,19 @@ export default function NexusApp() {
                 <div className="proof-arrow">
                   <ArrowUpRight />
                 </div>
-              </div>
-
-              <section id="portafolio" className="portfolio">
+              </div>}
+              {page !== "Portafolio" && <section className="nx-services">
+                <div className="section-top"><div><h2>Servicios para crecer con <em>NEXUS</em></h2><p>Estrategia, creatividad y tecnología enfocadas en tus objetivos.</p></div></div>
+                <div className="nx-service-grid">
+                  {[
+                    {name:"Publicidad digital",desc:"Campañas Meta Ads enfocadas en conversaciones, clientes potenciales y ventas.",icon:Target,service:"Campaña a WhatsApp (sin automatización)"},
+                    {name:"Sitios web y landing pages",desc:"Experiencias digitales que convierten visitas en oportunidades.",icon:Globe,service:"Sitio Web Corporativo"},
+                    {name:"Redes y creativos",desc:"Contenidos de marca, piezas gráficas y campañas coordinadas.",icon:LayoutGrid,service:"Gestión Mensual de Redes + Fanpages"},
+                    {name:"Automatización comercial",desc:"Flujos de atención y calificación de contactos por WhatsApp.",icon:MessageCircle,service:"Campaña a WhatsApp (con automatización / bot)"}
+                  ].map(({name,desc,icon:Icon,service})=><article key={name} className="case-card nx-service"><Icon size={25}/><h3>{name}</h3><p>{desc}</p><button className="text-button" onClick={()=>{setQuoteService(service);setChatTab("quote");setChat(true);}}>Solicitar propuesta <ArrowRight size={15}/></button></article>)}
+                </div>
+              </section>}
+              {page !== "Servicios" && <section id="portafolio" className="portfolio">
                 <div className="section-top">
                   <div>
                     <div className="eyebrow">
@@ -2501,6 +2609,10 @@ export default function NexusApp() {
                   ))}
                 </div>
 
+                {portfolioState === "loading" && <p role="status">Cargando casos reales…</p>}
+                {portfolioState === "error" && <p role="alert">No se pudo cargar el portafolio. <button className="text-button" onClick={loadPortfolio}>Reintentar</button></p>}
+                {portfolioState === "ready" && !publicCases.length && <p>Próximamente publicaremos nuevos casos.</p>}
+                {portfolioState === "ready" && publicCases.length > 0 && filter !== "Todos" && !publicCases.some(c=>c.category===filter) && <p>Por ahora no hay casos en esta categoría.</p>}
                 <div className="case-grid">
                   {publicCases
                     .filter((c) => filter === "Todos" || c.category === filter)
@@ -2508,12 +2620,12 @@ export default function NexusApp() {
                       <article className="case-card" key={c.id}>
                         <div className="case-image">
                           <img
-                            src={c.image_url || fallbackCases[0].image_url!}
+                            src={c.image_url || "/icons/icon-512x512.png"}
                             alt={`Proyecto ${c.name}`}
                             crossOrigin="anonymous"
                           />
                           <span>{c.category}</span>
-                          <button aria-label={`Ver ${c.name}`}>
+                          <button aria-label={`Ver ${c.name}`} onClick={()=>setLightboxImage({url:c.image_url || "/icons/icon-512x512.png",title:c.name})}>
                             <ArrowUpRight size={18} />
                           </button>
                         </div>
@@ -2522,7 +2634,7 @@ export default function NexusApp() {
                             <h3>{c.name}</h3>
                             {c.result && <span>{c.result}</span>}
                           </div>
-                          <div className="stars">★★★★★</div>
+                          
                           <p>{c.quote ? `“${c.quote}”` : ""}</p>
                           <div className="case-links">
                             {c.website_url && (
@@ -2532,7 +2644,7 @@ export default function NexusApp() {
                             )}
                             {c.fanpage_url && (
                               <a href={c.fanpage_url} target="_blank" rel="noreferrer">
-                                <MessageCircle size={15} /> Ver fanpage <ArrowUpRight size={14} />
+                                <MessageCircle size={15} /> Ver red social <ArrowUpRight size={14} />
                               </a>
                             )}
                           </div>
@@ -2540,7 +2652,7 @@ export default function NexusApp() {
                       </article>
                     ))}
                 </div>
-              </section>
+              </section>}
             </>
           ) : role === "Vista Agencia" ? (
             <section className="placeholder">
@@ -2548,37 +2660,18 @@ export default function NexusApp() {
                 <span></span> PANEL ADMINISTRADOR NEXUS
               </div>
 
-              {page === "Inicio" && (
-                <>
-                  <h1>Gestión NEXUS — {page}</h1>
-                  <p>
-                    Administra clientes, portafolio, proyectos, publicaciones de aprobación, facturación y
-                    citas.
-                  </p>
-
-                  <div className="case-grid" style={{ marginBottom: 28 }}>
-                    <div className="case-card" style={{ padding: 18 }}>
-                      <strong>Empresas / Clientes</strong>
-                      <div style={{ fontSize: 28, fontWeight: 800, marginTop: 6 }}>
-                        {companies.length}
-                      </div>
-                    </div>
-                    <div className="case-card" style={{ padding: 18 }}>
-                      <strong>Proyectos Activos</strong>
-                      <div style={{ fontSize: 28, fontWeight: 800, marginTop: 6 }}>
-                        {projects.length}
-                      </div>
-                    </div>
-                    <div className="case-card" style={{ padding: 18 }}>
-                      <strong>Citas Agendadas</strong>
-                      <div style={{ fontSize: 28, fontWeight: 800, marginTop: 6 }}>
-                        {appointments.length}
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="case-grid">
-                    <div className="case-card" style={{ padding: 18 }}>
+              {page === "Inicio" && <>
+                <div className="nx-welcome"><div><h1>Centro de operaciones NEXUS</h1><p>Supervisa los clientes, entregables y actividades de la agencia.</p></div><button className="primary" onClick={()=>go("Clientes")}>Gestionar clientes <ArrowRight size={16}/></button></div>
+                <div className="nx-kpi-grid">
+                  {[{label:"Clientes",value:companies.length,icon:Users,page:"Clientes"},{label:"Proyectos registrados",value:projects.length,icon:BriefcaseBusiness,page:"Mis proyectos"},{label:"Piezas por revisar",value:publications.filter(p=>p.status==="Pendiente"||p.status==="Cambios solicitados").length,icon:LayoutGrid,page:"Mis publicaciones"},{label:"Reportes publicados",value:reports.filter(r=>r.status==="published").length,icon:BarChart3,page:"Mis resultados"}].map(({label,value,icon:Icon,page})=><button className="nx-kpi case-card" key={label} onClick={()=>go(page)}><Icon size={21}/><strong>{workspaceState!=="ready"?"—":value}</strong><span>{label}</span></button>)}
+                </div>
+                <div className="nx-two">
+                  <section className="case-card nx-workspace-panel"><h3>Agenda y cobros</h3><p>{workspaceState==="ready"?appointments.filter(a=>new Date(a.scheduled_at)>=new Date()).length:"—"} citas próximas</p><button className="text-button" onClick={()=>go("Citas")}>Abrir agenda <ArrowRight size={15}/></button><hr/><p>{workspaceState==="ready"?billingItems.filter(b=>b.status!=="al_dia").length:"—"} cobros pendientes o vencidos</p><button className="text-button" onClick={()=>go("Facturación")}>Ver facturación <ArrowRight size={15}/></button></section>
+                  <section className="case-card nx-workspace-panel"><h3>Operación comercial</h3><p>Investiga oportunidades y prepara solicitudes a los especialistas.</p><div className="nx-workspace-actions"><button className="primary" onClick={()=>go("Prospecting")}>Prospecting <Target size={16}/></button><button className="text-button" onClick={()=>go("Mentes Nexus")}>Mentes NEXUS <Sparkles size={16}/></button></div></section>
+                </div>
+                <section className="case-card nx-workspace-panel"><h3>Acciones rápidas</h3><div className="nx-workspace-actions">{["Clientes","Mis proyectos","Mis publicaciones","Mis resultados","Documentos","NEXUS Insights"].map(n=><button key={n} className="nx-quick" onClick={()=>go(n)}>{n}<ArrowRight size={15}/></button>)}</div></section>
+              </>}
+              {page === "Clientes" && <><h1>Clientes</h1><p>Gestiona tus empresas registradas y su acceso al portal.</p>                    <div className="case-card" style={{ padding: 18 }}>
                       <form onSubmit={handleCreateCompany}>
                         <h3>Nueva empresa cliente</h3>
                         <input
@@ -2624,7 +2717,8 @@ export default function NexusApp() {
                       </form>
 
                       <div style={{ marginTop: 14, display: "grid", gap: 8 }}>
-                        {companies.map((c) => (
+                        <input className="nx-input" aria-label="Buscar cliente" placeholder="Buscar empresa o correo" value={companySearch} onChange={e=>setCompanySearch(e.target.value)}/>
+                        {companies.filter(c=>[c.name,c.client_email].join(" ").toLowerCase().includes(companySearch.toLowerCase())).map((c) => (
                           <div
                             key={c.id}
                             style={{
@@ -2663,7 +2757,8 @@ export default function NexusApp() {
                       </div>
                     </div>
 
-                    <form className="case-card" style={{ padding: 18 }} onSubmit={handleCreateProject}>
+</>}
+              {page === "Mis proyectos" && <><h1>Proyectos</h1><div className="nx-creation">                    <form className="case-card" style={{ padding: 18 }} onSubmit={handleCreateProject}>
                       <h3>Nuevo proyecto (4 etapas)</h3>
                       <select
                         value={newProject.company_id}
@@ -2696,6 +2791,8 @@ export default function NexusApp() {
                           border: "1px solid #ddd",
                         }}
                       />
+                      <textarea className="nx-input" placeholder="Descripción del proyecto" value={newProject.description} onChange={e=>setNewProject({...newProject,description:e.target.value})}/>
+                      <label>Fecha objetivo</label>
                       <input
                         type="date"
                         value={newProject.due_date}
@@ -2713,7 +2810,8 @@ export default function NexusApp() {
                       </button>
                     </form>
 
-                    <form className="case-card" style={{ padding: 18 }} onSubmit={handleCreatePub}>
+</div></>}
+              {page === "Mis publicaciones" && <><h1>Parrilla de contenidos</h1><div className="nx-creation">                    <form className="case-card" style={{ padding: 18 }} onSubmit={handleCreatePub}>
                       <h3>Publicación para aprobar</h3>
                       <select
                         value={newPub.company_id}
@@ -2768,21 +2866,19 @@ export default function NexusApp() {
                           border: "1px solid #ddd",
                         }}
                       />
+                      <label>Red social<select className="nx-input" value={newPub.social_network} onChange={e=>setNewPub({...newPub,social_network:e.target.value})}>{["Instagram","Facebook","TikTok","YouTube","LinkedIn","Otro"].map(n=><option key={n}>{n}</option>)}</select></label>
+                      <label>Fecha prevista<input className="nx-input" type="date" value={newPub.publish_date} onChange={e=>setNewPub({...newPub,publish_date:e.target.value})}/></label>
                       <button className="primary" type="submit" style={{ marginTop: 8 }}>
                         Publicar en parrilla <Plus size={16} />
                       </button>
-                    </form>
-                  </div>
-                </>
-              )}
-
+                    </form></div></>}
               {page === "Mis publicaciones" && (
                 <div className="case-card" style={{ padding: 18 }}>
-                  <h3>Publicaciones creadas</h3>
-                  {publications.length === 0 ? (
+                  <h3>Publicaciones creadas</h3><div className="nx-workspace-actions">{companyPicker()}{publicationPicker()}</div>
+                  {displayedPubs.length === 0 ? (
                     <p>No hay publicaciones registradas.</p>
                   ) : (
-                    publications.map((pub) => (
+                    displayedPubs.map((pub) => (
                       <div
                         key={pub.id}
                         style={{
@@ -2796,7 +2892,7 @@ export default function NexusApp() {
                       >
                         <div>
                           <strong>{pub.title}</strong>
-                          <div style={{ fontSize: 12, opacity: 0.75 }}>Estado: {pub.status}</div>
+                          <div style={{ fontSize: 12, opacity: 0.75 }}>{companyNameMap[pub.company_id] || "Cliente"} · {pub.social_network || "Red sin definir"} · {pub.publish_date || "Sin fecha"} · {pub.status}</div>
                           {((pub as any).client_comment ||
                             (pub as any).feedback ||
                             (pub as any).notes ||
@@ -2883,16 +2979,16 @@ export default function NexusApp() {
 
               {page === "Mis proyectos" && (
                 <div className="case-card" style={{ padding: 18 }}>
-                  <h3>Proyectos y etapas</h3>
-                  {projects.length === 0 ? (
+                  <h3>Proyectos y etapas</h3>{companyPicker()}
+                  {displayedProjects.length === 0 ? (
                     <p>No hay proyectos registrados.</p>
                   ) : (
-                    projects.map((pr) => (
+                    displayedProjects.map((pr) => (
                       <div
                         key={pr.id}
                         style={{ padding: "10px 0", borderBottom: "1px solid #eee" }}
                       >
-                        <strong>{pr.title}</strong>
+                        <strong>{pr.title}</strong><p className="nx-meta">{companyNameMap[pr.company_id] || "Cliente"} · Fecha objetivo: {pr.due_date || "Sin definir"}</p>
                         <div style={{ fontSize: 12, color: "#666" }}>
                           {stages[(pr.stage || 1) - 1]}
                         </div>
@@ -3306,7 +3402,7 @@ export default function NexusApp() {
 
                     <textarea
                       rows={5}
-                      placeholder="Pega aquí el resumen ejecutivo y hallazgos de tu Claude (edítalo para que salga 100% con voz de NEXUS)..."
+                      placeholder="Resumen ejecutivo, hallazgos, recomendaciones y próximos pasos (NEXUS Performance o análisis propio)."
                       value={reportForm.summary}
                       onChange={(e) => setReportForm({ ...reportForm, summary: e.target.value })}
                       style={{
@@ -3405,7 +3501,7 @@ export default function NexusApp() {
                     </select>
                   </div>
 
-                  <div className="case-grid">
+                  <div className="nx-report-list">
                     {filteredAdminReports.length === 0 ? (
                       <div className="case-card" style={{ padding: 18 }}>
                         <p>No hay reportes creados para este filtro.</p>
@@ -3680,9 +3776,9 @@ export default function NexusApp() {
                 </section>
               )}
 
-              {page === "Mentes Nexus" && (
+              {page === "NEXUS Insights" && (
                 <section>
-                  <h1>Mentes Nexus</h1>
+                  <h1>NEXUS Insights</h1>
                   <p>Noticias, tendencias, datos curiosos y análisis del mundo del marketing.</p>
 
                   <form
@@ -3690,7 +3786,7 @@ export default function NexusApp() {
                     style={{ padding: 20, marginBottom: 22, maxWidth: 720 }}
                     onSubmit={handleCreateNexusPost}
                   >
-                    <h3>Publicar nueva cápsula en Mentes Nexus</h3>
+                    <h3>Publicar nueva cápsula en NEXUS Insights</h3>
                     <div
                       style={{
                         display: "grid",
@@ -3756,7 +3852,7 @@ export default function NexusApp() {
                       disabled={savingPost}
                       style={{ marginTop: 12 }}
                     >
-                      {savingPost ? "Publicando..." : "Publicar en Mentes Nexus"} <Plus size={16} />
+                      {savingPost ? "Publicando..." : "Publicar en NEXUS Insights"} <Plus size={16} />
                     </button>
                   </form>
 
@@ -3764,7 +3860,11 @@ export default function NexusApp() {
                 </section>
               )}
 
-              {page === "Facturación" && (
+              {session && page === "Mentes Nexus" && <MentesNexus key={session.user.id} companies={companies} userId={session.user.id} />}
+              {session && page === "Prospecting" && <NexusProspecting key={session.user.id} userId={session.user.id} />}
+
+              {page === "Facturación" && <>
+                {billingSummary()}
                 <div className="case-grid">
                   <form className="case-card" style={{ padding: 18 }} onSubmit={handleCreateBilling}>
                     <h3>Registrar cobro / plan</h3>
@@ -3863,11 +3963,11 @@ export default function NexusApp() {
                   </form>
 
                   <div className="case-card" style={{ padding: 18, gridColumn: "span 2" }}>
-                    <h3>Estado de facturación por cliente</h3>
-                    {billingItems.length === 0 ? (
+                    <h3>Estado de facturación por cliente</h3><div className="nx-workspace-actions">{companyPicker()}{billingPicker()}</div>
+                    {displayedBills.length === 0 ? (
                       <p style={{ fontSize: 13 }}>Aún no hay registros de facturación.</p>
                     ) : (
-                      billingItems.map((item) => {
+                      displayedBills.map((item) => {
                         const badge = formatBillingStatus(item.status);
                         return (
                           <div
@@ -3940,7 +4040,7 @@ export default function NexusApp() {
                     )}
                   </div>
                 </div>
-              )}
+              </>}
 
               {page === "Citas" && (
                 <div className="case-grid">
@@ -4066,7 +4166,7 @@ export default function NexusApp() {
                         style={{ marginTop: 12, fontSize: 12 }}
                         onClick={() => setSelectedCalendarDay(null)}
                       >
-                        Ver todas las citas
+                        Quitar filtro de fecha
                       </button>
                     )}
                   </div>
@@ -4077,6 +4177,7 @@ export default function NexusApp() {
                         ? `Citas del ${selectedCalendarDay}`
                         : "Citas agendadas"}
                     </h3>
+                    {!selectedCalendarDay && <label className="nx-filter">Periodo<select value={appointmentFilter} onChange={e=>setAppointmentFilter(e.target.value)}><option value="upcoming">Próximas</option><option value="past">Anteriores</option><option value="all">Todas</option></select></label>}
                     {visibleAppointments.length === 0 ? (
                       <p style={{ fontSize: 13 }}>Aún no hay citas agendadas para esta selección.</p>
                     ) : (
@@ -4188,34 +4289,16 @@ export default function NexusApp() {
                   "Gestiona tu cuenta y avances con NEXUS."}
               </p>
 
-              {page === "Inicio" && (
-                <>
-                  <div className="case-grid" style={{ marginBottom: 20 }}>
-                    <div className="case-card" style={{ padding: 18 }}>
-                      <strong>Proyectos Activos</strong>
-                      <div style={{ fontSize: 28, fontWeight: 800, marginTop: 6 }}>
-                        {projects.length}
-                      </div>
-                    </div>
-                    <div className="case-card" style={{ padding: 18 }}>
-                      <strong>Publicaciones por Revisar</strong>
-                      <div style={{ fontSize: 28, fontWeight: 800, marginTop: 6 }}>
-                        {publications.filter((p) => p.status === "Pendiente").length}
-                      </div>
-                    </div>
-                    <div className="case-card" style={{ padding: 18 }}>
-                      <strong>Reportes NEXUS</strong>
-                      <div style={{ fontSize: 28, fontWeight: 800, marginTop: 6 }}>
-                        {reports.length}
-                      </div>
-                    </div>
-                  </div>
-                  <div className="case-grid">
-                    {renderClientProjectsCard()}
-                    {renderClientPublicationsCard()}
-                  </div>
-                </>
-              )}
+              {page === "Inicio" && <>
+                <div className="nx-welcome"><div><h2>Tu marca, siempre al día</h2><p>Revisa entregables, conversa con tu agencia y consulta el último balance.</p></div><button className="primary" onClick={()=>go("Pedir nuevo trabajo")}>Solicitar trabajo <Plus size={16}/></button></div>
+                <div className="nx-kpi-grid">
+                  {[{label:"Proyectos",value:projects.length,icon:BriefcaseBusiness,page:"Mis proyectos"},{label:"Por aprobar",value:publications.filter(p=>p.status==="Pendiente").length,icon:LayoutGrid,page:"Mis publicaciones"},{label:"Reportes",value:reports.length,icon:BarChart3,page:"Mis resultados"},{label:"Documentos",value:documents.length,icon:FileText,page:"Documentos"}].map(({label,value,icon:Icon,page})=><button className="nx-kpi case-card" key={label} onClick={()=>go(page)}><Icon size={21}/><strong>{workspaceState!=="ready"?"—":value}</strong><span>{label}</span></button>)}
+                </div>
+                {reports[0] ? <section className="case-card nx-workspace-panel"><div className="nx-row"><div><h3>Último reporte</h3><p>{reports[0].title} · {reports[0].period || "Periodo no especificado"}</p></div><button className="text-button" onClick={()=>go("Mis resultados")}>Ver reporte <ArrowRight size={15}/></button></div>
+                  <div className="nx-kpi-grid">{[{label:"Alcance",value:reports[0].reach},{label:"Clics",value:reports[0].clicks},{label:"Inversión",value:reports[0].spend,mon:true},{label:"Costo por resultado",value:reports[0].cost_per_result,mon:true}].map(({label,value,mon})=><div key={label} className="nx-mini"><small>{label}</small><strong>{value==null?"—":mon?formatCOP(value):Number(value).toLocaleString("es-CO")}</strong></div>)}</div></section> : <section className="case-card nx-workspace-empty"><h3>Tu próximo reporte aparecerá aquí</h3><p>Cuando el equipo publique tus resultados tendrás acceso a las métricas.</p></section>}
+                <div className="nx-two"><section className="case-card nx-workspace-panel"><h3>Seguimiento de proyectos</h3><p>{projects.length?projects[0].title:"Aún no tienes proyectos registrados."}</p><button className="text-button" onClick={()=>go(projects.length?"Mis proyectos":"Pedir nuevo trabajo")}>{projects.length?"Ver proyectos":"Solicitar nuevo trabajo"} <ArrowRight size={15}/></button></section><section className="case-card nx-workspace-panel"><h3>Publicaciones</h3><p>{publications.filter(p=>p.status==="Pendiente").length} piezas pendientes de revisión.</p><button className="text-button" onClick={()=>go("Mis publicaciones")}>Revisar publicaciones <ArrowRight size={15}/></button></section></div>
+                <section className="case-card nx-workspace-panel"><h3>Accesos rápidos</h3><div className="nx-workspace-actions">{["Documentos","Facturación","NEXUS Insights","Pedir nuevo trabajo"].map(n=><button key={n} className="nx-quick" onClick={()=>go(n)}>{n}<ArrowRight size={15}/></button>)}</div></section>
+              </>}
 
               {page === "Mis publicaciones" && renderClientPublicationsCard()}
 
@@ -4244,7 +4327,7 @@ export default function NexusApp() {
                     </div>
                   </div>
 
-                  <div className="case-grid">
+                  <div className="nx-report-list">
                     {reports.length === 0 ? (
                       <div className="case-card" style={{ padding: 20 }}>
                         <h3>Informes oficiales NEXUS</h3>
@@ -4266,7 +4349,7 @@ export default function NexusApp() {
                     <article className="case-card" key={c.id}>
                       <div className="case-image">
                         <img
-                          src={c.image_url || fallbackCases[0].image_url!}
+                          src={c.image_url || "/icons/icon-512x512.png"}
                           alt={`Proyecto ${c.name}`}
                           crossOrigin="anonymous"
                         />
@@ -4286,7 +4369,7 @@ export default function NexusApp() {
                           )}
                           {c.fanpage_url && (
                             <a href={c.fanpage_url} target="_blank" rel="noreferrer">
-                              <MessageCircle size={15} /> Ver fanpage <ArrowUpRight size={14} />
+                              <MessageCircle size={15} /> Ver red social <ArrowUpRight size={14} />
                             </a>
                           )}
                         </div>
@@ -4297,8 +4380,8 @@ export default function NexusApp() {
               )}
 
               {page === "Documentos" && renderDocumentsListCard()}
+              {page === "NEXUS Insights" && renderMentesNexusPosts(false)}
 
-              {page === "Mentes Nexus" && renderMentesNexusPosts(false)}
 
               {page === "Pedir nuevo trabajo" && (
                 <form
@@ -4332,6 +4415,7 @@ export default function NexusApp() {
                       border: "1px solid #ddd",
                     }}
                   />
+                  <label>Fecha deseada</label>
                   <input
                     type="date"
                     value={reqDate}
@@ -4350,15 +4434,16 @@ export default function NexusApp() {
                 </form>
               )}
 
-              {page === "Facturación" && (
+              {page === "Facturación" && <>
+                {billingSummary()}<div className="nx-workspace-actions">{billingPicker()}</div>
                 <div className="case-grid">
-                  {billingItems.length === 0 ? (
+                  {displayedBills.length === 0 ? (
                     <div className="case-card" style={{ padding: 20 }}>
                       <h3>Estado de cuenta</h3>
                       <p>No tienes cobros o mensualidades registradas por el momento.</p>
                     </div>
                   ) : (
-                    billingItems.map((item) => {
+                    displayedBills.map((item) => {
                       const badge = formatBillingStatus(item.status);
                       return (
                         <div key={item.id} className="case-card" style={{ padding: 20 }}>
@@ -4406,7 +4491,7 @@ export default function NexusApp() {
                     })
                   )}
                 </div>
-              )}
+              </>}
             </section>
           ) : (
             <section className="placeholder">
@@ -4433,49 +4518,7 @@ export default function NexusApp() {
         </footer>
       </div>
 
-      {lightboxImage && (
-        <div
-          className="login-overlay"
-          onClick={() => setLightboxImage(null)}
-          style={{ zIndex: 999 }}
-        >
-          <div
-            className="login-card"
-            onClick={(e) => e.stopPropagation()}
-            style={{ maxWidth: 820, width: "92%", padding: 16 }}
-          >
-            <div
-              style={{
-                display: "flex",
-                justifyContent: "space-between",
-                alignItems: "center",
-                marginBottom: 10,
-              }}
-            >
-              <strong style={{ fontSize: 14 }}>{lightboxImage.title}</strong>
-              <button
-                type="button"
-                onClick={() => setLightboxImage(null)}
-                aria-label="Cerrar captura"
-                style={{ background: "none", border: 0, cursor: "pointer" }}
-              >
-                <X size={20} />
-              </button>
-            </div>
-            <img
-              src={lightboxImage.url}
-              alt={lightboxImage.title}
-              style={{
-                width: "100%",
-                maxHeight: "75vh",
-                objectFit: "contain",
-                borderRadius: 8,
-                display: "block",
-              }}
-            />
-          </div>
-        </div>
-      )}
+      {lightboxImage && <NexusImageViewer key={lightboxImage.url} image={lightboxImage} onClose={() => setLightboxImage(null)}/>} 
 
       {login && (
         <div className="login-overlay">
@@ -4563,29 +4606,15 @@ export default function NexusApp() {
 
       <nav className="mobile-nav">
         {mobileNavItems.map(({ name, icon: Icon }) => {
-          const showBadge = name === "Mentes Nexus" && unreadMentesCount > 0;
           return (
             <button
               key={name}
-              onClick={() => setPage(name)}
+              onClick={() => go(name)}
               className={page === name ? "on" : ""}
               style={{ position: "relative" }}
             >
               <Icon size={19} />
-              <span>{name.replace("Mis ", "")}</span>
-              {showBadge && (
-                <span
-                  style={{
-                    position: "absolute",
-                    top: 4,
-                    right: 12,
-                    width: 8,
-                    height: 8,
-                    borderRadius: 999,
-                    background: "#ff5a1f",
-                  }}
-                />
-              )}
+              <span>{name.replace("Mis ", "")}</span>{name === "NEXUS Insights" && unreadMentesCount > 0 && <span className="nx-workspace-count">{unreadMentesCount}</span>}
             </button>
           );
         })}
